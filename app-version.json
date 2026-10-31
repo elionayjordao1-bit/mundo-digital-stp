@@ -1,6 +1,6 @@
 {
-  "version": "6.24.8.3",
-  "release": "6.24.8.3",
-  "build": "2026.10.31-035",
-  "notes": "Validação transacional de caixa próprio e substituição operacional no POS; reposição da baixa atómica de variantes."
+  "version": "6.24.8.4",
+  "release": "6.24.8.4",
+  "build": "2026.10.31-036",
+  "notes": "Base 6.24.8.3 CORRECAO(3): reembolso bancário pendente após estorno e confirmação ADMIN com lançamento atómico."
 }

@@ -2609,6 +2609,22 @@ let listenerCaixasAuditoria = null;
 
 let todosProdutos = [];
 let todasMovimentacoes = [];
+const reembolsosVendaConfirmados = new Set();
+let cancelarListenerReembolsosVenda = null;
+let reembolsosListenerUid = null;
+function iniciarListenerReembolsosVenda(){
+  const uid=auth.currentUser?.uid;
+  if(cancelarListenerReembolsosVenda){cancelarListenerReembolsosVenda();cancelarListenerReembolsosVenda=null;}
+  reembolsosVendaConfirmados.clear(); reembolsosListenerUid=uid;
+  if(!uid || (usuarioRole!=="admin" && usuarioRole!=="gerente"))return;
+  cancelarListenerReembolsosVenda=db.collection("reembolsos_venda").onSnapshot(snap=>{
+    if(auth.currentUser?.uid!==uid)return;
+    reembolsosVendaConfirmados.clear();
+    snap.forEach(d=>{if(d.data().estado==="REEMBOLSADO")reembolsosVendaConfirmados.add(String(d.data().vendaMovimentoId||""));});
+    if(typeof renderizarHistorico==="function")renderizarHistorico(todasMovimentacoes);
+  },e=>console.warn("Reembolsos: sem leitura",e));
+}
+
 let todasDespesas = [];
 let todasEncomendas = [];
 let todasTransferencias = [];
@@ -5331,6 +5347,7 @@ function carregar() {
       ? db.collection("movimentacoes").orderBy("data","desc")
       : db.collection("movimentacoes").where("uid","==",auth.currentUser.uid);
 
+    iniciarListenerReembolsosVenda();
     listenerMovimentacoes = queryMovimentacoes64.onSnapshot(s => {
       todasMovimentacoes = [];
       s.forEach(d => { const m = d.data(); m.id = d.id; todasMovimentacoes.push(m); });
@@ -6088,7 +6105,13 @@ function renderizarHistorico(listaMovs) {
       }
       acao = `<div class="acoes-cell">${recibo}${estorno}</div>`;
     } else if(m.tipo === "estorno_venda") {
-      acao = `<span style="font-size:11px;color:#991b1b;" title="${String(m.motivoEstorno||"").replace(/"/g,'&quot;')}">Original: ${String(m.operacaoOriginalId||"-").substring(0,8)}</span>`;
+      const pendenteBanco = m.estadoReembolso === "REEMBOLSO_PENDENTE" ||
+        (String(m.formaPagamento||"").toLowerCase().includes("transfer") && !formaVendaEhDinheiro(m));
+      const reembolsado = reembolsosVendaConfirmados.has(String(m.operacaoOriginalId||""));
+      const status = pendenteBanco ? (reembolsado ? '<span style="color:#15803d">✓ Reembolsado</span>' : '<span style="color:#b45309">⏳ Reembolso pendente</span>') : '';
+      const botao = pendenteBanco && !reembolsado && usuarioRole === "admin" && /^[A-Za-z0-9_-]+$/.test(String(m.operacaoOriginalId||""))
+        ? `<button class="btn-secondary btn-acao" onclick="confirmarReembolsoBancario('${m.operacaoOriginalId}')">🏦 Confirmar reembolso</button>` : '';
+      acao = `<div class="acoes-cell"><span style="font-size:11px;color:#991b1b;">Original: ${String(m.operacaoOriginalId||"-").substring(0,8)}</span> ${status} ${botao}</div>`;
     } else if(m.encomendaId) {
       const encHist=(todasEncomendas||[]).find(e=>e.id===m.encomendaId);
       if(encHist && encHist.estado==="EM_TRANSITO") {
@@ -6173,7 +6196,8 @@ function abrirModalEstornoVenda(movId) {
   } else {
     aviso.innerHTML =
       `🏦 <b>Venda sem numerário:</b> o estorno não movimentará a gaveta física. ` +
-      `A devolução ao cliente deve ser feita pela mesma via externa (transferência/cartão).`;
+      `Se a venda foi por transferência, o reembolso bancário ficará PENDENTE até o ADMIN confirmar a devolução efetiva. ` +
+      `Pagamentos por cartão exigem tratamento separado.`;
   }
 
   document.getElementById("modalEstornoVenda").classList.remove("hidden");
@@ -6280,6 +6304,7 @@ async function confirmarEstornoVenda() {
         motivoEstorno: motivo,
         origem: "estorno_venda",
         estado: "CONCLUIDO",
+        ...(String(orig.formaPagamento||"").toLowerCase().includes("transfer") && !pagamentoDinheiro ? {estadoReembolso:"REEMBOLSO_PENDENTE",contaReembolso:"banco_stp"} : {}),
         usuario: user.email,
         nomeUsuario: usuarioNome || "Administrador",
         uid: user.uid,
@@ -6293,7 +6318,7 @@ async function confirmarEstornoVenda() {
       "Venda estornada com sucesso.\n\n" +
       "✅ Venda original preservada\n" +
       "✅ Produto devolvido ao estoque\n" +
-      (pagamentoDinheiro ? "✅ Reembolso lançado como saída do caixa atual\n" : "✅ Sem alteração da gaveta física\n") +
+      (pagamentoDinheiro ? "✅ Reembolso lançado como saída do caixa atual\n" : "✅ Sem alteração da gaveta física; eventual reembolso bancário fica pendente\n") +
       "✅ Estorno gravado no histórico"
     );
   } catch(e) {
@@ -15445,6 +15470,42 @@ async function reconciliarVendasTransferenciaTesouraria6249(){
   }finally{
     f6249VendasTransferenciaEmCurso = false;
   }
+}
+
+
+// FASE 6.24.8.4 — confirmação explícita de reembolso bancário, sem tocar na gaveta.
+async function confirmarReembolsoBancario(vendaId){
+  if(usuarioRole!=="admin" || !auth.currentUser)return alert("Apenas o ADMIN pode confirmar reembolsos.");
+  if(!navigator.onLine)return alert("É necessária ligação à internet.");
+  const referencia=prompt("Referência do comprovativo bancário da devolução JÁ EFETUADA:");
+  if(referencia===null)return;
+  if(referencia.trim().length<4)return alert("A referência bancária é obrigatória (mínimo 4 caracteres).");
+  if(!confirm("Confirma que o dinheiro JÁ FOI DEVOLVIDO ao cliente?\n\nA conta Banco STP será debitada. Esta operação é definitiva."))return;
+  const originalRef=db.collection("movimentacoes").doc(vendaId);
+  const estornoRef=db.collection("movimentacoes").doc("estorno_"+vendaId);
+  const reembolsoRef=db.collection("reembolsos_venda").doc(vendaId);
+  const movimentoRef=db.collection("tesouraria_movimentos").doc("reembolso_venda_"+vendaId);
+  const saldoRef=db.collection("tesouraria_saldos").doc("banco_stp");
+  try{
+    await db.runTransaction(async tx=>{
+      const [original,estorno,reembolso,movimento,saldo]=await Promise.all([
+        tx.get(originalRef),tx.get(estornoRef),tx.get(reembolsoRef),tx.get(movimentoRef),tx.get(saldoRef)
+      ]);
+      if(!original.exists || !estorno.exists)throw new Error("Venda/estorno não encontrado.");
+      if(reembolso.exists || movimento.exists)throw new Error("Este reembolso já foi registado.");
+      const v=original.data(),e=estorno.data();
+      if(v.tipo!=="saida" || v.origem==="encomenda" || e.tipo!=="estorno_venda" || e.operacaoOriginalId!==vendaId)throw new Error("Estorno inválido.");
+      if(!String(v.formaPagamento||"").toLowerCase().includes("transfer"))throw new Error("Este fluxo é exclusivo para transferências bancárias.");
+      if(!saldo.exists)throw new Error("Banco STP não inicializado.");
+      const valor=Number(v.valor),saldoAtual=Number(saldo.data().saldo);
+      if(!Number.isFinite(valor)||valor<=0||!Number.isFinite(saldoAtual)||saldoAtual<valor)throw new Error("Valor inválido ou saldo bancário insuficiente.");
+      const uid=auth.currentUser.uid,agora=new Date();
+      tx.set(reembolsoRef,{estado:"REEMBOLSADO",vendaMovimentoId:vendaId,estornoMovimentoId:estornoRef.id,tesourariaMovimentoId:movimentoRef.id,valor,moeda:"STN",conta:"banco_stp",referenciaBancaria:referencia.trim(),uid,usuario:auth.currentUser.email||"",data:agora});
+      tx.set(movimentoRef,{tipo:"reembolso_venda_transferencia",origem:"banco_stp",destino:"cliente_externo",moedaOrigem:"STN",moedaDestino:"STN",valorOrigem:valor,valorDestino:0,vendaMovimentoId:vendaId,estornoMovimentoId:estornoRef.id,reembolsoId:vendaId,referenciaBancaria:referencia.trim(),uid,usuario:auth.currentUser.email||"",data:agora});
+      tx.update(saldoRef,{saldo:saldoAtual-valor,moeda:"STN",atualizadoEm:agora,atualizadoPorUid:uid,atualizadoPorUsuario:auth.currentUser.email||"",origemCalculo:"ledger_tesouraria",ultimaOperacao:"reembolso_venda_transferencia",ultimoReembolsoVendaId:vendaId});
+    });
+    alert("Reembolso confirmado. Banco STP debitado e histórico preservado.");
+  }catch(e){alert("Não foi possível confirmar o reembolso: "+(e.message||e));}
 }
 
 </script>
