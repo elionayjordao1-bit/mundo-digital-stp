@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.10.18-034">
+<meta name="mdstp-build" content="2026.10.31-035">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -15186,10 +15186,25 @@ confirmarVendaModal=async function(){
   if(forma==="Dinheiro"&&recebido<total)return alert(`Valor recebido (${recebido} Db) é menor que o total a pagar (${total} Db)!`);
   // Vendedor nunca pode inventar desconto local: só autorização aprovada ou cupão válido.
   if(f6240Beneficio?.tipo==="DESCONTO_DIRETO" && f6240VendedorPuro())return alert("Desconto direto não autorizado para vendedor.");
+  // 6.24.8.3: bloqueio antes de iniciar qualquer escrita.
+  const operador=auth.currentUser;
+  if(!operador)return alert("Sessão expirada. Volte a entrar.");
+  if(!["admin","venda1","venda2","gerente"].includes(usuarioRole))return alert("Perfil sem autorização para vender.");
+  if(usuarioRole==="gerente" && window.f611EmSubstituicaoOperacional?.()!==true)return alert("GERENTE: ative a Substituição Operacional antes de vender.");
+  const caixaVendaId=caixaAtualObj?.id||null;
+  if(!caixaVendaId||caixaAtualObj.estado!=="aberto"||caixaAtualObj.uid!==operador.uid)return alert("Abra o seu próprio Caixa/Turno antes de vender.");
   btn.dataset.f6240="1";btn.disabled=true;
   try{
     const prodRef=db.collection("produtos").doc(produtoVendaAtual.id), movRef=db.collection("movimentacoes").doc(), agora=new Date();
     await db.runTransaction(async tx=>{
+      const caixaRef=db.collection("caixas").doc(caixaVendaId);
+      const caixaDoc=await tx.get(caixaRef);
+      if(!caixaDoc.exists||caixaDoc.data().estado!=="aberto"||caixaDoc.data().uid!==operador.uid)throw new Error("Caixa inexistente, fechado ou pertencente a outro operador.");
+      if(usuarioRole==="gerente"){
+        const subRef=db.collection("substituicoes_operacionais").doc(operador.uid);
+        const subDoc=await tx.get(subRef);
+        if(!subDoc.exists||subDoc.data().estado!=="ativa"||subDoc.data().contexto!=="substituicao_operacional"||subDoc.data().uid!==operador.uid)throw new Error("Substituição operacional da gerente não está ativa.");
+      }
       const pd=await tx.get(prodRef);if(!pd.exists)throw new Error("Produto não existe.");
       // Recebimentos por transferência atualizam Banco STP na mesma transação da venda.
       const vendaPorTransferencia = forma === "Transferencia";
@@ -15215,15 +15230,22 @@ confirmarVendaModal=async function(){
         if(Number(cd.data().usos||0)>=Number(cd.data().maxUsos||0))throw new Error("Limite do cupão atingido.");
         tx.update(cr,{usos:(Number(cd.data().usos)||0)+1,ultimoUsoEm:firebase.firestore.FieldValue.serverTimestamp()});
       }
-      // variantes: preserva a lógica 6.23 se existir seleção
-      let upd={estoque:est-b.qtd};
-      if(data.temVariantes && typeof v6230VarianteSelecionadaPOS==="function"){
-        // compatibilidade: a função 6.23 faz validação no seu fluxo; aqui usamos select diretamente.
+      // Variantes 6.23: stock da variante e stock total baixam atomicamente.
+      let upd={estoque:est-b.qtd},variantePayload={},varianteReciboNome="";
+      if(data.temVariantes){
+        const vars=v6230NormalizarVariantes(data.variantes);
+        const varianteId=document.getElementById("modalVarianteVenda")?.value;
+        const idx=vars.findIndex(v=>v.id===varianteId);
+        if(idx<0)throw new Error("Selecione uma variante válida.");
+        if(vars[idx].ativo===false||Number(vars[idx].quantidade)<b.qtd)throw new Error("Stock insuficiente ou variante inativa.");
+        vars[idx].quantidade=Number(vars[idx].quantidade)-b.qtd;
+        upd.variantes=vars;
+        variantePayload={varianteId:vars[idx].id,varianteCor:vars[idx].cor||"",varianteOpcao:vars[idx].opcao||"",variante:v6230Rotulo(vars[idx])};
+        varianteReciboNome=variantePayload.variante;
       }
       tx.update(prodRef,upd);
       const desc=Math.max(0,b.total-total);
-      const payload={produto:produtoVendaAtual.nome,produtoId:produtoVendaAtual.id,tipo:"saida",quantidade:b.qtd,valor:total,precoTabelaTotal:b.total,precoTabelaUnit:Number(produtoVendaAtual.venda)||0,descontoValor:desc,descontoPercent:b.total?desc/b.total*100:0,precoFinalTotal:total,formaPagamento:forma,cliente:nome,usuario:auth.currentUser.email,nomeUsuario:usuarioNome||"Funcionário",uid:auth.currentUser.uid,role:usuarioRole,data:agora};
-      if(caixaAtualObj?.id)payload.caixaId=caixaAtualObj.id;
+      const payload={produto:produtoVendaAtual.nome,produtoId:produtoVendaAtual.id,tipo:"saida",quantidade:b.qtd,valor:total,precoTabelaTotal:b.total,precoTabelaUnit:Number(produtoVendaAtual.venda)||0,descontoValor:desc,descontoPercent:b.total?desc/b.total*100:0,precoFinalTotal:total,formaPagamento:forma,cliente:nome,usuario:auth.currentUser.email,nomeUsuario:usuarioNome||"Funcionário",uid:auth.currentUser.uid,role:usuarioRole,data:agora,caixaId:caixaVendaId,...variantePayload};
       if(beneficio){payload.beneficioTipo=beneficio.tipo;payload.descontoMotivo=beneficio.motivo||"";if(beneficio.solicitacaoId)payload.descontoSolicitacaoId=beneficio.solicitacaoId;if(beneficio.cupaoId){payload.cupaoId=beneficio.cupaoId;payload.cupaoCodigo=beneficio.codigo;}}
       tx.set(movRef,payload);
       if(vendaPorTransferencia){
@@ -15235,7 +15257,7 @@ confirmarVendaModal=async function(){
           formaPagamento:"Transferencia - Venda (não físico)", cliente:nome,
           usuario:auth.currentUser.email||"", nomeUsuario:usuarioNome||"Funcionário",
           uid:auth.currentUser.uid, role:usuarioRole, data:agora,
-          ...(caixaAtualObj?.id?{caixaId:caixaAtualObj.id}:{}),
+          caixaId:caixaVendaId,
           origem:"venda_transferencia", vendaMovimentoId:movRef.id,
           tesourariaMovimentoId:tesVendaRef.id, impactoReceita:false
         });

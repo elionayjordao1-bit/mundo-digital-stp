@@ -1,6 +1,6 @@
 {
-  "version": "6.24.8.2",
-  "release": "6.24.8.2",
-  "build": "2026.10.18-034",
-  "notes": "Reconciliação automática e idempotente das vendas históricas por transferência na Tesouraria; sem duplicar movimentos nem alterar o Caixa físico. Versões PWA alinhadas."
+  "version": "6.24.8.3",
+  "release": "6.24.8.3",
+  "build": "2026.10.31-035",
+  "notes": "Validação transacional de caixa próprio e substituição operacional no POS; reposição da baixa atómica de variantes."
 }
