@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.11.04-037">
+<meta name="mdstp-build" content="2026.11.05-038">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -4261,13 +4261,59 @@ function concluirEncomendaModal(id, cliente, produto, faltaPagar, valorTotal, cu
 }
 
 function apagarEncomenda(id) {
-  if(confirm("Tens a certeza que desejas apagar esta encomenda do sistema?")) {
-    db.collection("encomendas").doc(id).delete().then(() => {
-      alert("Encomenda removida com sucesso!");
-    }).catch(e => {
-      alert("Erro ao apagar encomenda: " + e.message);
+  // 6.24.8.6: nunca apagar uma encomenda com efeitos financeiros.
+  return anularEncomendaDuplicada62486(id);
+}
+
+async function anularEncomendaDuplicada62486(id) {
+  if (usuarioRole !== "admin" || !auth.currentUser) return alert("Apenas o ADMIN pode anular encomendas.");
+  if (!navigator.onLine) return alert("A anulação exige ligação à internet.");
+  const user = auth.currentUser;
+  const encRef = db.collection("encomendas").doc(id);
+  const auditRef = db.collection("encomenda_anulacoes").doc(id);
+  const ajusteRef = db.collection("tesouraria_movimentos").doc("anulacao_duplicado_" + id);
+  try {
+    // Consultas de descoberta; tudo é novamente verificado na transação.
+    const [movs, compras, prestacoes, encSnap] = await Promise.all([
+      db.collection("movimentacoes").where("encomendaId", "==", id).get(),
+      db.collection("tesouraria_movimentos").where("encomendaId", "==", id).get(),
+      db.collection("tesouraria_movimentos").where("tipo", "==", "prestacao_contas").get(),
+      encRef.get()
+    ]);
+    if (!encSnap.exists) throw new Error("Encomenda não encontrada.");
+    const enc = encSnap.data();
+    if (enc.estado !== "AGUARDANDO_COMPRA") throw new Error("Só é permitida anulação de registo duplicado ainda a aguardar compra.");
+    if (Number(enc.custoCompra || 0) !== 0 || Number(enc.valorPagoCompra || 0) !== 0 || enc.movimentoTesourariaCompraId) throw new Error("Existe compra associada; exige auditoria manual.");
+    if (enc.formaSinal !== "Dinheiro") throw new Error("Este procedimento só suporta sinal em dinheiro.");
+    const sinal = Number(enc.sinalPago);
+    if (!(sinal > 0)) throw new Error("Sinal inválido.");
+    const associados = movs.docs.filter(d => d.data().origem === "encomenda" && Number(d.data().valor) === sinal);
+    if (associados.length !== 1 || movs.size !== 1) throw new Error("Não foi encontrado exatamente um movimento original de sinal; requer auditoria.");
+    const movRef = associados[0].ref, mov = associados[0].data();
+    if (mov.tipo !== "saida" || !mov.caixaId || mov.formaPagamento !== "Dinheiro - Sinal Encomenda") throw new Error("Tipo de movimento não compatível com a correção segura.");
+    if (compras.docs.some(d => d.data().tipo === "compra_encomenda")) throw new Error("Compra contabilizada; anulação bloqueada.");
+    const prest = prestacoes.docs.filter(d => d.data().turnoId === mov.caixaId && d.data().destino === "responsavel_stp");
+    if (prest.length !== 1 || Number(prest[0].data().valorDestino) !== sinal) throw new Error("Prestação não corresponde exatamente ao sinal; exige auditoria manual.");
+    const prestRef = prest[0].ref, caixaRef = db.collection("caixas").doc(mov.caixaId);
+    const motivo = prompt("Motivo obrigatório para anular a encomenda (ex.: registo duplicado; dinheiro não recebido):", "Registo duplicado; sinal não recebido fisicamente");
+    if (!motivo || motivo.trim().length < 15) return alert("Indica um motivo detalhado (mínimo 15 caracteres).");
+    const ok = confirm(`ANULAÇÃO CONTABILÍSTICA — OPERAÇÃO IRREVERSÍVEL\n\nCliente: ${enc.cliente}\nProduto: ${enc.produto}\nSinal indevido: ${sinal} Db\nTurno: ${mov.caixaId}\nPrestação: ${prestRef.id}\n\nSerá registado um ajuste de -${sinal} Db na Reserva. Não será devolvido dinheiro ao cliente. Os registos históricos permanecem.\n\nConfirmas que o dinheiro NÃO foi recebido?`);
+    if (!ok) return;
+    const agora = new Date();
+    await db.runTransaction(async tx => {
+      const [e,a,j,m,c,pr] = await Promise.all([tx.get(encRef),tx.get(auditRef),tx.get(ajusteRef),tx.get(movRef),tx.get(caixaRef),tx.get(prestRef)]);
+      if (!e.exists || a.exists || j.exists || !m.exists || !c.exists || !pr.exists) throw new Error("Registo já anulado ou dados alterados.");
+      const ed=e.data(),md=m.data(),cd=c.data(),pd=pr.data();
+      if (ed.estado !== "AGUARDANDO_COMPRA" || Number(ed.sinalPago)!==sinal || ed.movimentoTesourariaCompraId || Number(ed.custoCompra||0)!==0 || Number(ed.valorPagoCompra||0)!==0) throw new Error("A encomenda mudou; anulação bloqueada.");
+      if (md.encomendaId!==id || md.caixaId!==mov.caixaId || Number(md.valor)!==sinal || md.tipo!=="saida") throw new Error("O movimento original mudou.");
+      if (cd.estado!=="fechado" || cd.estadoPrestacao!=="PRESTADA" || Number(cd.dinheiroContado)!==sinal || Number(cd.valorPrestado)!==sinal) throw new Error("O turno não está fechado/prestado exatamente pelo sinal.");
+      if (pd.turnoId!==mov.caixaId || pd.tipo!=="prestacao_contas" || pd.destino!=="responsavel_stp" || Number(pd.valorDestino)!==sinal) throw new Error("A prestação original não corresponde.");
+      tx.update(encRef,{estado:"ANULADA_DUPLICADO",anuladaEm:agora,anuladaPorUid:user.uid,anuladaPorUsuario:user.email||"",motivoAnulacao:motivo.trim(),anulacaoId:id,ajusteTesourariaId:ajusteRef.id});
+      tx.set(auditRef,{encomendaId:id,valor:sinal,moeda:"STN",motivo:motivo.trim(),tipo:"REGISTO_DUPLICADO_NAO_RECEBIDO",movimentoOriginalId:movRef.id,turnoId:mov.caixaId,prestacaoOriginalId:prestRef.id,ajusteTesourariaId:ajusteRef.id,uid:user.uid,usuario:user.email||"",data:agora});
+      tx.set(ajusteRef,{tipo:"anulacao_registo_duplicado",natureza:"correcao_contabilistica_sem_fluxo_fisico",origem:"responsavel_stp",destino:"ajuste_contabilistico",moedaOrigem:"STN",moedaDestino:"STN",valorOrigem:sinal,valorDestino:0,taxaReferencia:null,taxaAplicada:null,margemDb:0,encomendaId:id,turnoId:mov.caixaId,movimentoOriginalId:movRef.id,prestacaoOriginalId:prestRef.id,anulacaoId:id,observacao:motivo.trim(),uid:user.uid,usuario:user.email||"",role:"admin",data:agora});
     });
-  }
+    alert("Encomenda anulada e ajuste contabilístico registado. Verifica o saldo da Reserva e o histórico.");
+  } catch(err) { alert("Anulação não executada: " + (err.message || err)); }
 }
 
 function processarFotoOtimizada(event) {
@@ -6682,7 +6728,7 @@ function f5RenderizarLista() {
     if(enc.estado === 'EM_TRANSITO') { ativas++; aReceber += falta; }
     if(enc.estado === 'CONCLUIDO') { lucro += lucroReal; custos += chegada; }
     const wa = enc.telefone ? `<a href="https://wa.me/${String(enc.telefone).replace(/[^0-9]/g,'')}" target="_blank" style="text-decoration:none;"><button class="btn-success btn-acao" style="background:#25d366;">📲 WA</button></a>` : '-';
-    const estado = enc.estado === 'CONCLUIDO' ? '<span class="badge-concluido">CONCLUÍDO</span>' : (enc.estado === 'AGUARDANDO_COMPRA' ? '<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 8px;font-weight:800;font-size:11px;">🛒 AGUARDANDO COMPRA</span>' : '<span class="badge-em-transito">EM TRÂNSITO</span>');
+    const estado = enc.estado === 'ANULADA_DUPLICADO' ? '<span style="color:#991b1b;font-weight:bold;">ANULADA — DUPLICADO</span>' : enc.estado === 'CONCLUIDO' ? '<span class="badge-concluido">CONCLUÍDO</span>' : (enc.estado === 'AGUARDANDO_COMPRA' ? '<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 8px;font-weight:800;font-size:11px;">🛒 AGUARDANDO COMPRA</span>' : '<span class="badge-em-transito">EM TRÂNSITO</span>');
     const comprovativo = (enc.estado === 'EM_TRANSITO' || enc.estado === 'AGUARDANDO_COMPRA')
       ? `<button class="btn-secondary btn-acao" onclick="f620EmitirComprovativoEncomenda('${enc.id}')" title="Imprimir ou guardar comprovativo da encomenda">🧾 Comprovativo</button>`
       : '';
@@ -6691,7 +6737,7 @@ function f5RenderizarLista() {
       const compraFinanceiraLigada = !!enc.movimentoTesourariaCompraId;
       const precisaRegularizarCompra = compra > 0 && !compraFinanceiraLigada;
 
-      acao = enc.estado === 'AGUARDANDO_COMPRA'
+      acao = enc.estado === 'ANULADA_DUPLICADO' ? '<span style="color:#991b1b;">Anulada — auditoria preservada</span>' : enc.estado === 'AGUARDANDO_COMPRA'
         ? `${comprovativo} <button class="btn-success btn-acao" style="background:#d97706;" onclick="f6227AbrirCompra('${enc.id}')">🛒 Registar Compra</button>`
         : (enc.estado === 'EM_TRANSITO'
           ? `${comprovativo} <button class="btn-success btn-acao" style="background:#0d9488;" onclick="f5AbrirFinalizacao('${enc.id}')">📦 Chegou / Entregar</button>`
@@ -6703,7 +6749,7 @@ function f5RenderizarLista() {
         acao += ` <span style="font-size:11px;color:#047857;font-weight:800;">✅ Compra contabilizada</span>`;
       }
 
-      acao += ` <button class="btn-danger btn-acao" onclick="apagarEncomenda('${enc.id}')">🗑️</button>`;
+      if(enc.estado !== 'ANULADA_DUPLICADO') acao += ` <button class="btn-danger btn-acao" onclick="apagarEncomenda('${enc.id}')" title="Anular registo duplicado com auditoria">Anular</button>`;
     } else {
       acao = comprovativo || '<span style="font-size:11px;color:#64748b;">Somente acompanhamento</span>';
     }

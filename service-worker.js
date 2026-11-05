@@ -1,8 +1,8 @@
-/* Mundo Digital STP PWA — 6.24.8.5 / 2026.11.04-037
+/* Mundo Digital STP PWA — 6.24.8.6 / 2026.11.05-038
    Cache apenas da interface local.
    Firebase/Firestore e operações financeiras NÃO são simuladas offline. */
 
-const CACHE_NAME = 'mdstp-shell-2026.11.04-037-v62485';
+const CACHE_NAME = 'mdstp-shell-2026.11.05-038-v62486';
 const APP_SHELL = [
   './',
   './index.html',

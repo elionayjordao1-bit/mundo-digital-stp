@@ -1,6 +1,6 @@
 {
-  "version": "6.24.8.5",
-  "release": "6.24.8.5",
-  "build": "2026.11.04-037",
-  "notes": "Correção auditável de fecho com contagem zero e prestação efetivamente entregue; mantém operações anteriores."
+  "version": "6.24.8.6",
+  "release": "6.24.8.6",
+  "build": "2026.11.05-038",
+  "notes": "Candidata: anulação auditável de encomenda duplicada, sem apagar histórico; requer testes Firebase Emulator."
 }
