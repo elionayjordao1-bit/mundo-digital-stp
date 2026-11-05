@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.10.31-036">
+<meta name="mdstp-build" content="2026.11.04-037">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -9866,9 +9866,14 @@ function renderizarPrestacoesTurnos63() {
     const prestado = valorPrestadoTurno63(c);
     const pendente = valorPendenteTurno63(c);
     const dt = c.dataFechamento?.toDate ? c.dataFechamento.toDate().toLocaleString("pt-PT") : "-";
-    const acao = pendente > 0.0001
-      ? `<button class="btn-success btn-acao" onclick="abrirModalPrestacaoContas('${c.id}')">💵 Registar Entrega</button>`
-      : '<span style="color:#15803d;font-weight:700;">Concluída</span>';
+    const erroZero = usuarioRole === "admin" && Number(c.dinheiroContado) === 0 &&
+      Number(c.dinheiroEsperado) > 0 && Number(c.valorPrestado || 0) === 0 &&
+      !c.regularizacaoFechoId;
+    const acao = erroZero
+      ? `<button class="btn-warning btn-acao" onclick="regularizarFechoZeroAdmin('${c.id}')">⚠️ Regularizar contagem 0</button>`
+      : pendente > 0.0001
+        ? `<button class="btn-success btn-acao" onclick="abrirModalPrestacaoContas('${c.id}')">💵 Registar Entrega</button>`
+        : '<span style="color:#15803d;font-weight:700;">Concluída</span>';
     return `<tr>
       <td><b>#${String(c.id||"").substring(0,6).toUpperCase()}</b></td>
       <td>${c.usuario || "-"}</td>
@@ -9880,6 +9885,78 @@ function renderizarPrestacoesTurnos63() {
       <td>${acao}</td>
     </tr>`;
   }).join("");
+}
+
+/* FASE 6.24.8.5 — regularização EXCEPCIONAL do fecho declarado como zero.
+   Não altera a venda nem o stock. O lançamento da prestação é imutável e tem
+   ID determinístico. Exige verificação prévia dos movimentos já existentes. */
+async function regularizarFechoZeroAdmin(caixaId) {
+  if(usuarioRole !== "admin" || !auth.currentUser) return alert("Operação exclusiva do ADMIN.");
+  if(!navigator.onLine) return alert("É necessária ligação à internet.");
+  const caixaRef = db.collection("caixas").doc(caixaId);
+  const regId = "correcao_fecho_zero_" + caixaId;
+  const movRef = db.collection("tesouraria_movimentos").doc(regId);
+  const regRef = db.collection("caixa_regularizacoes").doc(caixaId);
+  try {
+    const [caixaSnap, movAnterior, regAnterior, prestacoes] = await Promise.all([
+      caixaRef.get(), movRef.get(), regRef.get(),
+      db.collection("tesouraria_movimentos").where("turnoId", "==", caixaId).get()
+    ]);
+    if(!caixaSnap.exists) throw new Error("Turno não encontrado.");
+    const c = caixaSnap.data();
+    const esperado = Number(c.dinheiroEsperado);
+    if(c.estado !== "fechado" || c.prestacaoObrigatoria !== true ||
+       Number(c.dinheiroContado) !== 0 || !Number.isFinite(esperado) || esperado <= 0 ||
+       Number(c.valorPrestado || 0) !== 0 || c.regularizacaoFechoId ||
+       movAnterior.exists || regAnterior.exists) {
+      throw new Error("Este turno não está elegível ou já foi regularizado.");
+    }
+    let prestacaoExistente = false;
+    prestacoes.forEach(d => {
+      if(d.data().tipo === "prestacao_contas") prestacaoExistente = true;
+    });
+    if(prestacaoExistente) throw new Error("Já existe prestação associada ao turno. É necessária auditoria manual antes de prosseguir.");
+    const texto = prompt(`Turno #${caixaId.substring(0,8).toUpperCase()}\nContagem original: 0 Db\nDinheiro esperado: ${esperado.toLocaleString("pt-PT")} Db\n\nIndica o montante REAL recebido e já entregue à responsável pela Tesouraria (Db):`, String(esperado));
+    if(texto === null) return;
+    const valor = Number(texto.trim().replace(',', '.'));
+    if(!Number.isFinite(valor) || valor !== esperado) return alert("Esta correção automática só permite o montante integral esperado. Para valores diferentes é necessária auditoria individual.");
+    const motivo = prompt("Motivo da regularização (obrigatório):", "Erro de introdução: contagem 0 no fecho; numerário integral entregue à responsável pela Tesouraria.");
+    if(motivo === null) return;
+    if(motivo.trim().length < 15) return alert("Descreve o motivo com pelo menos 15 caracteres.");
+    if(!confirm(`CONFIRMAÇÃO FINANCEIRA\n\nTurno: #${caixaId.substring(0,8).toUpperCase()}\nPrestação real: ${valor.toLocaleString('pt-PT')} Db\nDestino: Responsável / Reserva\n\nConfirma que o dinheiro foi realmente entregue e que NÃO foi lançado anteriormente na Tesouraria?`)) return;
+    const agora = new Date();
+    const user = auth.currentUser;
+    await db.runTransaction(async tx => {
+      const [cx, mr, rr] = await Promise.all([tx.get(caixaRef),tx.get(movRef),tx.get(regRef)]);
+      if(!cx.exists || mr.exists || rr.exists) throw new Error("Regularização já existente ou turno indisponível.");
+      const atual = cx.data();
+      if(atual.estado !== "fechado" || atual.prestacaoObrigatoria !== true ||
+         Number(atual.dinheiroContado) !== 0 || Number(atual.dinheiroEsperado) !== valor ||
+         Number(atual.valorPrestado || 0) !== 0 || atual.regularizacaoFechoId) {
+        throw new Error("O turno mudou durante a operação. Recarrega a página.");
+      }
+      tx.set(regRef, {turnoId:caixaId, tipo:"CORRECAO_CONTAGEM_ZERO",valorOriginal:0,
+        valorCorrigido:valor,valorEntregue:valor,motivo:motivo.trim(),uid:user.uid,
+        usuario:user.email||"",data:agora,movimentoTesourariaId:regId});
+      tx.update(caixaRef, {dinheiroContado:valor,diferenca:valor-Number(atual.dinheiroEsperado),
+        valorPrestado:valor,valorPrestacaoPendente:0,estadoPrestacao:"PRESTADA",
+        regularizacaoFechoId:regId,regularizacaoFechoData:agora,
+        regularizacaoFechoUid:user.uid,regularizacaoFechoMotivo:motivo.trim(),
+        dinheiroContadoOriginalRegularizacao:0,
+        ultimaPrestacaoData:agora,ultimaPrestacaoUid:user.uid,
+        ultimaPrestacaoUsuario:user.email||"",ultimaPrestacaoMovimentoId:regId});
+      tx.set(movRef,{tipo:"prestacao_contas",origem:"prestacao_turno",destino:"responsavel_stp",
+        moedaOrigem:"STN",moedaDestino:"STN",valorOrigem:valor,valorDestino:valor,
+        taxaReferencia:null,taxaAplicada:null,margemDb:0,turnoId:caixaId,
+        funcionarioTurnoUid:atual.uid||null,funcionarioTurno:atual.usuario||"",
+        regularizacaoFechoId:caixaId,observacao:motivo.trim(),
+        usuario:user.email||"",nomeUsuario:usuarioNome||"",uid:user.uid,role:"admin",data:agora});
+    });
+    alert("Regularização registada com sucesso. A prestação de contas foi criada uma única vez. Confirma agora o saldo da Tesouraria e o histórico do turno.");
+  } catch(e) {
+    console.error("Regularização de fecho zero:",e);
+    alert("Não foi possível regularizar: " + (e.message||e));
+  }
 }
 
 function abrirModalPrestacaoContas(caixaId) {
@@ -15473,7 +15550,7 @@ async function reconciliarVendasTransferenciaTesouraria6249(){
 }
 
 
-// FASE 6.24.8.4 — confirmação explícita de reembolso bancário, sem tocar na gaveta.
+// FASE 6.24.8.5 — confirmação explícita de reembolso bancário, sem tocar na gaveta.
 async function confirmarReembolsoBancario(vendaId){
   if(usuarioRole!=="admin" || !auth.currentUser)return alert("Apenas o ADMIN pode confirmar reembolsos.");
   if(!navigator.onLine)return alert("É necessária ligação à internet.");

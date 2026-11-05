@@ -1,6 +1,6 @@
 {
-  "version": "6.24.8.4",
-  "release": "6.24.8.4",
-  "build": "2026.10.31-036",
-  "notes": "Base 6.24.8.3 CORRECAO(3): reembolso bancário pendente após estorno e confirmação ADMIN com lançamento atómico."
+  "version": "6.24.8.5",
+  "release": "6.24.8.5",
+  "build": "2026.11.04-037",
+  "notes": "Correção auditável de fecho com contagem zero e prestação efetivamente entregue; mantém operações anteriores."
 }
