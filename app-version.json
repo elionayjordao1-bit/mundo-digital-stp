@@ -1,6 +1,6 @@
 {
-  "version": "6.24.8.6",
-  "release": "6.24.8.6",
-  "build": "2026.11.05-038",
-  "notes": "Candidata: anulação auditável de encomenda duplicada, sem apagar histórico; requer testes Firebase Emulator."
+  "version": "6.24.9.0",
+  "release": "6.24.9.0",
+  "build": "2026.11.11-039",
+  "notes": "Candidata de testes: envio, frete e chegada separados da entrega; nao publicar sem homologacao financeira."
 }

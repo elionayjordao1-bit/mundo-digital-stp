@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.11.05-038">
+<meta name="mdstp-build" content="2026.11.11-039">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -2176,13 +2176,13 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <div id="modalFinalizarEncomendaFase5" class="modal-overlay hidden">
   <div class="modal-content large">
     <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid #f1f5f9;padding-bottom:8px;margin-bottom:15px;">
-      <h3 style="margin:0;color:#0f766e;">📦 Concluir Encomenda & Entregar</h3>
+      <h3 style="margin:0;color:#0f766e;">🤝 Entregar Encomenda</h3>
       <button onclick="f5FecharModalFinalizar()" class="btn-secondary" style="padding:4px 10px;min-height:36px;">✕</button>
     </div>
     <input type="hidden" id="f5FinalId">
     <div id="f5FinalResumo" style="background:#ecfeff;border:1px solid #99f6e4;padding:14px;border-radius:10px;margin-bottom:15px;"></div>
 
-    <h4 style="margin:0 0 10px;color:#334155;">💸 Custos pagos para receber/levantar a encomenda</h4>
+    <h4 style="margin:0 0 10px;color:#334155;">💸 Custos adicionais ainda não registados (não repetir frete/chegada)</h4>
     <div class="form-grid" style="margin-bottom:15px;">
       <input id="f5CustoCorreios" type="number" min="0" step="0.01" value="0" placeholder="Correios / despacho (Db)" oninput="f5AtualizarFinalResumo()">
       <input id="f5CustoAlfandega" type="number" min="0" step="0.01" value="0" placeholder="Alfândega (Db)" oninput="f5AtualizarFinalResumo()">
@@ -2215,11 +2215,17 @@ tr:nth-child(even) { background-color: #f8fafc; }
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:15px;">
-      <button id="btnF5ConfirmarFinal" onclick="f5ConfirmarFinalizacao()" class="btn-success" style="flex:1;min-width:180px;background:#0d9488;">✅ Confirmar Chegada, Custos & Entrega</button>
+      <button id="btnF5ConfirmarFinal" onclick="f5ConfirmarFinalizacao()" class="btn-success" style="flex:1;min-width:180px;background:#0d9488;">✅ Confirmar entrega e pagamento</button>
       <button onclick="f5FecharModalFinalizar()" class="btn-secondary" style="min-width:100px;">Cancelar</button>
     </div>
   </div>
 </div>
+
+
+<!-- FASE 6.24.9 — transporte, frete e chegada separados -->
+<div id="mdModalEnvio" class="modal-overlay hidden"><div class="modal-content" style="max-width:650px"><h3>🚚 Registar envio</h3><input type="hidden" id="mdEnvioId"><div class="form-grid"><input id="mdTransportadora" placeholder="Transportadora (obrigatório)"><select id="mdModalidade"><option value="aereo">Aéreo</option><option value="maritimo">Marítimo</option><option value="correio">Correio / CTT</option><option value="outro">Outro</option></select><input id="mdRastreio" placeholder="Rastreio / guia (opcional)"><input type="date" id="mdDataEnvio"></div><div style="display:flex;gap:10px;margin-top:15px"><button class="btn-success" onclick="mdGuardarEnvio()">Confirmar envio</button><button class="btn-secondary" onclick="mdFechar('mdModalEnvio')">Cancelar</button></div></div></div>
+<div id="mdModalFrete" class="modal-overlay hidden"><div class="modal-content" style="max-width:650px"><h3>💸 Registar frete</h3><input type="hidden" id="mdFreteId"><div class="form-grid"><select id="mdFreteEstado" onchange="mdFreteUI()"><option value="PAGO">Pago agora</option><option value="PENDENTE">Pendente</option><option value="SEM_CUSTO">Sem custo</option></select><select id="mdFreteConta" onchange="mdFreteUI()"><option value="portugal_eur">Portugal / EUR</option><option value="banco_stp">Banco STP / Db</option><option value="responsavel_stp">Responsável / Reserva / Db</option></select><input id="mdFreteValor" type="number" min="0" step="0.01" placeholder="Valor do frete"><input id="mdFreteTaxa" type="number" min="0.000001" step="0.000001" value="26" placeholder="Taxa Db/€"><input id="mdFreteReferencia" placeholder="Referência do pagamento / fatura"></div><div id="mdFreteResumo" style="padding:12px;margin:12px 0;background:#f8fafc"></div><div style="display:flex;gap:10px"><button class="btn-success" onclick="mdGuardarFrete()">Confirmar frete</button><button class="btn-secondary" onclick="mdFechar('mdModalFrete')">Cancelar</button></div></div></div>
+<div id="mdModalChegada" class="modal-overlay hidden"><div class="modal-content" style="max-width:650px"><h3>📦 Receber na loja</h3><input type="hidden" id="mdChegadaId"><p>Confirma a receção física. O pagamento final e a entrega serão feitos posteriormente.</p><div class="form-grid"><input type="date" id="mdDataChegada"><input id="mdChegadaObs" placeholder="Observação / estado da mercadoria"></div><div style="display:flex;gap:10px;margin-top:15px"><button class="btn-success" onclick="mdGuardarChegada()">Confirmar chegada</button><button class="btn-secondary" onclick="mdFechar('mdModalChegada')">Cancelar</button></div></div></div>
 
 <!-- MODAL POS -->
 <div id="modalVenda" class="modal-overlay hidden">
@@ -6723,13 +6729,14 @@ function f5RenderizarLista() {
     const falta = Math.max(0, venda-sinal);
     const compra = Number(enc.custoCompra)||0;
     const chegada = Number(enc.custosChegada)||0;
-    const custoReal = compra + chegada;
+    const frete = Number(enc.custoFreteDb)||0;
+    const custoReal = compra + chegada + frete;
     const lucroReal = Number.isFinite(Number(enc.lucroReal)) ? Number(enc.lucroReal) : (venda-custoReal);
-    if(enc.estado === 'EM_TRANSITO') { ativas++; aReceber += falta; }
+    if(!['CONCLUIDO','ANULADA_DUPLICADO'].includes(enc.estado)) { ativas++; aReceber += falta; }
     if(enc.estado === 'CONCLUIDO') { lucro += lucroReal; custos += chegada; }
     const wa = enc.telefone ? `<a href="https://wa.me/${String(enc.telefone).replace(/[^0-9]/g,'')}" target="_blank" style="text-decoration:none;"><button class="btn-success btn-acao" style="background:#25d366;">📲 WA</button></a>` : '-';
-    const estado = enc.estado === 'ANULADA_DUPLICADO' ? '<span style="color:#991b1b;font-weight:bold;">ANULADA — DUPLICADO</span>' : enc.estado === 'CONCLUIDO' ? '<span class="badge-concluido">CONCLUÍDO</span>' : (enc.estado === 'AGUARDANDO_COMPRA' ? '<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 8px;font-weight:800;font-size:11px;">🛒 AGUARDANDO COMPRA</span>' : '<span class="badge-em-transito">EM TRÂNSITO</span>');
-    const comprovativo = (enc.estado === 'EM_TRANSITO' || enc.estado === 'AGUARDANDO_COMPRA')
+    const estado = enc.estado === 'COMPRADA_AGUARDA_ENVIO' ? '<span class="badge-em-transito">COMPRADA — AGUARDA ENVIO</span>' : enc.estado === 'ENVIADA_AGUARDA_FRETE' ? '<span class="badge-em-transito">ENVIADA — AGUARDA FRETE</span>' : enc.estado === 'RECEBIDA_LOJA' ? '<span class="badge-em-transito">RECEBIDA NA LOJA</span>' : enc.estado === 'ANULADA_DUPLICADO' ? '<span style="color:#991b1b;font-weight:bold;">ANULADA — DUPLICADO</span>' : enc.estado === 'CONCLUIDO' ? '<span class="badge-concluido">CONCLUÍDO</span>' : (enc.estado === 'AGUARDANDO_COMPRA' ? '<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 8px;font-weight:800;font-size:11px;">🛒 AGUARDANDO COMPRA</span>' : '<span class="badge-em-transito">EM TRÂNSITO</span>');
+    const comprovativo = (!['CONCLUIDO','ANULADA_DUPLICADO'].includes(enc.estado))
       ? `<button class="btn-secondary btn-acao" onclick="f620EmitirComprovativoEncomenda('${enc.id}')" title="Imprimir ou guardar comprovativo da encomenda">🧾 Comprovativo</button>`
       : '';
     let acao;
@@ -6739,8 +6746,14 @@ function f5RenderizarLista() {
 
       acao = enc.estado === 'ANULADA_DUPLICADO' ? '<span style="color:#991b1b;">Anulada — auditoria preservada</span>' : enc.estado === 'AGUARDANDO_COMPRA'
         ? `${comprovativo} <button class="btn-success btn-acao" style="background:#d97706;" onclick="f6227AbrirCompra('${enc.id}')">🛒 Registar Compra</button>`
-        : (enc.estado === 'EM_TRANSITO'
-          ? `${comprovativo} <button class="btn-success btn-acao" style="background:#0d9488;" onclick="f5AbrirFinalizacao('${enc.id}')">📦 Chegou / Entregar</button>`
+        : (enc.estado === 'COMPRADA_AGUARDA_ENVIO'
+          ? `${comprovativo} <button class="btn-success btn-acao" onclick="mdAbrirEnvio('${enc.id}')">🚚 Registar envio</button>`
+          : enc.estado === 'ENVIADA_AGUARDA_FRETE'
+          ? `${comprovativo} <button class="btn-success btn-acao" onclick="mdAbrirFrete('${enc.id}')">💸 Registar frete</button>`
+          : enc.estado === 'EM_TRANSITO'
+          ? `${comprovativo} ${enc.estadoPagamentoFrete==='PENDENTE'?`<button class="btn-secondary btn-acao" onclick="mdPagarFretePendente('${enc.id}')">💸 Pagar frete pendente</button>`:''} <button class="btn-success btn-acao" onclick="mdConfirmarChegada('${enc.id}')">📦 Confirmar chegada</button>`
+          : enc.estado === 'RECEBIDA_LOJA'
+          ? `${comprovativo} ${enc.estadoPagamentoFrete==='PENDENTE'?`<button class="btn-secondary btn-acao" onclick="mdPagarFretePendente('${enc.id}')">💸 Pagar frete pendente</button>`:''} <button class="btn-success btn-acao" onclick="f5AbrirFinalizacao('${enc.id}')">🤝 Entregar</button>`
           : `<span style="font-size:11px;color:#64748b;">Lucro: <b style="color:#059669;">${f5Moeda(lucroReal)}</b></span>`);
 
       if(precisaRegularizarCompra) {
@@ -6854,7 +6867,7 @@ async function f620EmitirComprovativoEncomenda(id){
   document.getElementById("encCompSinal").textContent=sinal.toLocaleString("pt-PT",{maximumFractionDigits:2});
   document.getElementById("encCompFalta").textContent=falta.toLocaleString("pt-PT",{maximumFractionDigits:2});
   document.getElementById("encCompForma").textContent=String(enc.formaSinal||"-");
-  document.getElementById("encCompEstado").textContent=enc.estado==="CONCLUIDO"?"CONCLUÍDA":(enc.estado==="AGUARDANDO_COMPRA"?"APROVADA — AGUARDANDO COMPRA":"EM TRÂNSITO");
+  document.getElementById("encCompEstado").textContent=({CONCLUIDO:"CONCLUÍDA",AGUARDANDO_COMPRA:"APROVADA — AGUARDA COMPRA",COMPRADA_AGUARDA_ENVIO:"COMPRADA — AGUARDA ENVIO",ENVIADA_AGUARDA_FRETE:"ENVIADA — AGUARDA FRETE",EM_TRANSITO:"EM TRÂNSITO",RECEBIDA_LOJA:"RECEBIDA NA LOJA"})[enc.estado]||enc.estado;
   document.getElementById("encCompObs").textContent=String(enc.observacao||"Sem observações.");
 
   document.body.classList.add("print-encomenda");
@@ -6866,7 +6879,7 @@ async function f620EmitirComprovativoEncomenda(id){
 function f5AbrirFinalizacao(id) {
   const enc = todasEncomendas.find(x=>x.id===id);
   if(!enc) return alert('Encomenda não encontrada.');
-  if(enc.estado !== 'EM_TRANSITO') return alert('Esta encomenda já foi concluída.');
+  if(enc.estado !== 'RECEBIDA_LOJA') return alert('Confirme primeiro a chegada à loja.');
   f5EncomendaAtual = enc;
   document.getElementById('f5FinalId').value = id;
   document.getElementById('f5CustoCorreios').value = Number(enc.custoCorreios)||0;
@@ -6887,7 +6900,7 @@ function f5AtualizarFinalResumo() {
   const venda=Number(f5EncomendaAtual.valorTotal)||0;
   const compra=Number(f5EncomendaAtual.custoCompra)||0;
   const custos=f5Numero('f5CustoCorreios')+f5Numero('f5CustoAlfandega')+f5Numero('f5CustoLevantamento')+f5Numero('f5CustoOutros');
-  const lucro=venda-compra-custos;
+  const lucro=venda-compra-(Number(f5EncomendaAtual.custoFreteDb)||0)-(Number(f5EncomendaAtual.custosChegada)||0)-custos;
   document.getElementById('f5FinalResumo').innerHTML=`<b>${String(f5EncomendaAtual.cliente||'-')}</b> — ${String(f5EncomendaAtual.produto||'-')}<br><span style="font-size:12px;color:#64748b;">Venda: ${f5Moeda(venda)} | Sinal já recebido: ${f5Moeda(f5EncomendaAtual.sinalPago)} | Falta: ${f5Moeda(Math.max(0,venda-(Number(f5EncomendaAtual.sinalPago)||0)))}</span>`;
   document.getElementById('f5FinalVenda').innerText=f5Moeda(venda);
   document.getElementById('f5FinalCompra').innerText=f5Moeda(compra);
@@ -6920,7 +6933,7 @@ async function f5ConfirmarFinalizacao() {
     const obsFinal=document.getElementById('f5FinalObservacao').value.trim();
     const valorFinal=Math.max(0,(Number(f5EncomendaAtual.valorTotal)||0)-(Number(f5EncomendaAtual.sinalPago)||0));
     const custoCompra=Number(f5EncomendaAtual.custoCompra)||0;
-    const lucroReal=(Number(f5EncomendaAtual.valorTotal)||0)-custoCompra-custosChegada;
+    const lucroReal=(Number(f5EncomendaAtual.valorTotal)||0)-custoCompra-(Number(f5EncomendaAtual.custoFreteDb)||0)-(Number(f5EncomendaAtual.custosChegada)||0)-custosChegada;
     if(valorFinal < 0) throw new Error('Valor restante inválido.');
     if(custosChegada < 0) throw new Error('Custos inválidos.');
     if(valorFinal > 0 && formaFinal==='Dinheiro' && !caixaAtualObj) throw new Error('Para receber o pagamento final em dinheiro, abra primeiro um Caixa/Turno.');
@@ -6931,7 +6944,7 @@ async function f5ConfirmarFinalizacao() {
       const encDoc=await tx.get(encRef);
       if(!encDoc.exists) throw new Error('Encomenda não encontrada.');
       const enc=encDoc.data();
-      if(enc.estado!=='EM_TRANSITO') throw new Error('Esta encomenda já foi concluída por outro utilizador.');
+      if(enc.estado!=='RECEBIDA_LOJA') throw new Error('A encomenda não está recebida na loja.');
       if(usuarioRole!=='admin' && enc.uid!==user.uid) throw new Error('Esta encomenda pertence a outro utilizador.');
       let caixaId=null;
       if((formaFinal==='Dinheiro' && valorFinal>0) || (formaCustos==='Dinheiro' && custosChegada>0)) {
@@ -6949,7 +6962,7 @@ async function f5ConfirmarFinalizacao() {
         const movCusto=db.collection('movimentacoes').doc();
         tx.set(movCusto,{produto:`Custo Chegada Encomenda: ${enc.produto}`,tipo:'despesa_caixa',quantidade:1,valor:custosChegada,formaPagamento:`${formaCustos} - Custo Encomenda`,cliente:enc.cliente,usuario:user.email,uid:user.uid,role:usuarioRole,data:new Date(),...(formaCustos==='Dinheiro'&&caixaId?{caixaId}:{}),encomendaId:id,origem:'encomenda',observacao:obsCustos});
       }
-      tx.update(encRef,{estado:'CONCLUIDO',dataConclusao:new Date(),custosChegada,custoCorreios,custoAlfandega,custoLevantamento,custoOutros,formaPagamentoCustos:formaCustos,observacaoCustos:obsCustos,valorFinalRecebido:valorFinal,formaPagamentoFinal:formaFinal,observacaoFinal:obsFinal,custoTotalReal:custoCompra+custosChegada,lucroReal,concluidoPorUid:user.uid,concluidoPorUsuario:user.email});
+      tx.update(encRef,{estado:'CONCLUIDO',dataConclusao:new Date(),custosChegada,custoCorreios,custoAlfandega,custoLevantamento,custoOutros,formaPagamentoCustos:formaCustos,observacaoCustos:obsCustos,valorFinalRecebido:valorFinal,formaPagamentoFinal:formaFinal,observacaoFinal:obsFinal,custoTotalReal:custoCompra+(Number(enc.custoFreteDb)||0)+(Number(enc.custosChegada)||0)+custosChegada,lucroReal,concluidoPorUid:user.uid,concluidoPorUsuario:user.email});
     });
 
     const recibo={data:new Date().toLocaleString('pt-PT'),cliente:f5EncomendaAtual.cliente,vendedor:usuarioNome||"Funcionário",item:f5EncomendaAtual.produto,qtd:Number(f5EncomendaAtual.quantidade)||1,precoUnit:(Number(f5EncomendaAtual.valorTotal)||0)/(Number(f5EncomendaAtual.quantidade)||1),total:valorFinal,pagamento:formaFinal,troco:0,observacao:`Quitação de encomenda. Sinal já recebido: ${f5Moeda(f5EncomendaAtual.sinalPago)}. Custos de chegada: ${f5Moeda(custosChegada)}. Lucro real: ${f5Moeda(lucroReal)}.`};
@@ -6960,6 +6973,39 @@ async function f5ConfirmarFinalizacao() {
   finally { btn.disabled=false; }
 }
 
+
+
+/* FASE 6.24.9 — Encomendas: envio, frete, receção física. Operações idempotentes. */
+function mdFechar(id){document.getElementById(id)?.classList.add('hidden');}
+function mdEnc(id){return (todasEncomendas||[]).find(x=>x.id===id);}
+function mdAbrirEnvio(id){if(usuarioRole!=='admin')return alert('Só ADMIN.');const e=mdEnc(id);if(!e||e.estado!=='COMPRADA_AGUARDA_ENVIO')return alert('Estado inválido.');document.getElementById('mdEnvioId').value=id;document.getElementById('mdDataEnvio').value=new Date().toISOString().slice(0,10);document.getElementById('mdModalEnvio').classList.remove('hidden');}
+async function mdGuardarEnvio(){if(usuarioRole!=='admin'||!navigator.onLine)return alert('ADMIN online obrigatório.');const id=document.getElementById('mdEnvioId').value,transportadora=document.getElementById('mdTransportadora').value.trim(),modalidade=document.getElementById('mdModalidade').value,rastreio=document.getElementById('mdRastreio').value.trim(),dataEnvio=document.getElementById('mdDataEnvio').value;if(!transportadora||!dataEnvio)return alert('Preencha transportadora e data.');if(!confirm('Confirmar despacho da encomenda?'))return;try{const user=auth.currentUser,ref=db.collection('encomendas').doc(id),evt=db.collection('encomenda_eventos').doc('envio_'+id);await db.runTransaction(async tx=>{const d=await tx.get(ref),v=await tx.get(evt);if(!d.exists||d.data().estado!=='COMPRADA_AGUARDA_ENVIO'||v.exists)throw Error('Envio já registado ou estado alterado.');const agora=new Date();tx.set(evt,{tipo:'ENVIO',encomendaId:id,uid:user.uid,data:agora,transportadora,modalidade,rastreio,dataEnvio});tx.update(ref,{estado:'ENVIADA_AGUARDA_FRETE',transportadora,modalidadeEnvio:modalidade,rastreio,dataEnvio,envioEventoId:evt.id});});mdFechar('mdModalEnvio');alert('Envio registado. Registe agora o frete.');}catch(e){alert('Envio não registado: '+e.message);}}
+function mdAbrirFrete(id){if(usuarioRole!=='admin')return alert('Só ADMIN.');const e=mdEnc(id);if(!e||e.estado!=='ENVIADA_AGUARDA_FRETE')return alert('Estado inválido.');document.getElementById('mdFreteId').value=id;document.getElementById('mdFreteValor').value='';document.getElementById('mdFreteReferencia').value='';mdFreteUI();document.getElementById('mdModalFrete').classList.remove('hidden');}
+function mdFreteUI(){const estado=document.getElementById('mdFreteEstado').value,conta=document.getElementById('mdFreteConta').value;document.getElementById('mdFreteTaxa').disabled=conta!=='portugal_eur';document.getElementById('mdFreteConta').disabled=estado==='SEM_CUSTO';document.getElementById('mdFreteValor').disabled=estado==='SEM_CUSTO';document.getElementById('mdFreteResumo').textContent=estado==='PAGO'?'O pagamento será debitado da Tesouraria numa transação única.':estado==='PENDENTE'?'O custo será registado como pendente; nenhum dinheiro sai da Tesouraria.':'Envio sem custo de frete.';}
+async function mdGuardarFrete(){if(usuarioRole!=='admin'||!navigator.onLine)return alert('ADMIN online obrigatório.');const id=document.getElementById('mdFreteId').value,estado=document.getElementById('mdFreteEstado').value,conta=document.getElementById('mdFreteConta').value,valor=estado==='SEM_CUSTO'?0:Number(document.getElementById('mdFreteValor').value),taxa=Number(document.getElementById('mdFreteTaxa').value),referencia=document.getElementById('mdFreteReferencia').value.trim(),moeda=conta==='portugal_eur'?'EUR':'STN',custoDb=estado==='SEM_CUSTO'?0:moeda==='EUR'?valor*taxa:valor;if(!Number.isFinite(valor)||valor<0||(estado!=='SEM_CUSTO'&&valor<=0)||!Number.isFinite(custoDb)||(moeda==='EUR'&&estado!=='SEM_CUSTO'&&!(taxa>0)))return alert('Valor/taxa inválidos.');if(!confirm('Confirmar registo de frete '+(estado==='PAGO'?'e débito da Tesouraria':'')+'?'))return;try{const user=auth.currentUser,ref=db.collection('encomendas').doc(id),evt=db.collection('encomenda_eventos').doc('frete_'+id),mov=db.collection('tesouraria_movimentos').doc('encfrete_'+id),saldoRef=db.collection('tesouraria_saldos').doc(conta);await db.runTransaction(async tx=>{const d=await tx.get(ref),e=await tx.get(evt),m=await tx.get(mov),sd=estado==='PAGO'?await tx.get(saldoRef):null;if(!d.exists||d.data().estado!=='ENVIADA_AGUARDA_FRETE'||e.exists||m.exists)throw Error('Frete já registado ou estado alterado.');if(estado==='PAGO'&&!sd.exists)throw Error('Saldo da conta não inicializado.');const antes=sd?Number(sd.data().saldo):0;if(estado==='PAGO'&&antes+1e-7<valor)throw Error('Saldo insuficiente.');const agora=new Date();tx.set(evt,{tipo:'FRETE',encomendaId:id,estadoPagamento:estado,conta:estado==='PAGO'?conta:null,moeda,valor,custoDb,taxa:moeda==='EUR'?taxa:null,referencia,uid:user.uid,data:agora});if(estado==='PAGO'){tx.update(saldoRef,{saldo:antes-valor,moeda,ultimaOperacao:'frete_encomenda',ultimaEncomendaId:id,atualizadoEm:agora,atualizadoPorUid:user.uid});tx.set(mov,{tipo:'frete_encomenda',natureza:'custo_encomenda',origem:conta,destino:'transportadora_externa',moedaOrigem:moeda,moedaDestino:moeda,valorOrigem:valor,valorDestino:0,custoEquivalenteStn:custoDb,taxaReferencia:moeda==='EUR'?taxa:null,encomendaId:id,referencia,uid:user.uid,role:'admin',usuario:user.email||'',data:agora,observacao:'Frete de encomenda — '+(d.data().produto||'')});}tx.update(ref,{estado:'EM_TRANSITO',estadoPagamentoFrete:estado,valorFreteOriginal:valor,moedaFrete:moeda,taxaFrete:moeda==='EUR'?taxa:null,custoFreteDb:custoDb,contaPagamentoFrete:estado==='PAGO'?conta:null,referenciaFrete:referencia,movimentoTesourariaFreteId:estado==='PAGO'?mov.id:null,freteEventoId:evt.id,custoTotalReal:(Number(d.data().custoCompra)||0)+custoDb});});mdFechar('mdModalFrete');alert('Frete registado. Encomenda em trânsito.');}catch(e){alert('Frete não registado: '+e.message);}}
+async function mdPagarFretePendente(id){
+ if(usuarioRole!=='admin'||!navigator.onLine)return alert('ADMIN online obrigatório.');
+ const enc=mdEnc(id);if(!enc||enc.estadoPagamentoFrete!=='PENDENTE')return alert('Não existe frete pendente.');
+ const conta=prompt('Conta de pagamento: portugal_eur, banco_stp ou responsavel_stp','portugal_eur');if(conta===null)return;
+ if(!['portugal_eur','banco_stp','responsavel_stp'].includes(conta))return alert('Conta inválida.');
+ const moeda=conta==='portugal_eur'?'EUR':'STN',valor=Number(prompt('Valor efetivamente pago em '+moeda,enc.valorFreteOriginal||''));
+ if(!(valor>0)||!Number.isFinite(valor))return alert('Valor inválido.');
+ const taxa=moeda==='EUR'?Number(prompt('Taxa de câmbio Db por €',enc.taxaFrete||26)):null;
+ if(moeda==='EUR'&&!(taxa>0))return alert('Taxa inválida.');
+ const custoDb=moeda==='EUR'?valor*taxa:valor;
+ if(!confirm('Debitar '+valor+' '+moeda+' de '+conta+' e liquidar frete pendente?'))return;
+ try{const user=auth.currentUser,ref=db.collection('encomendas').doc(id),mov=db.collection('tesouraria_movimentos').doc('encfrete_'+id),saldoRef=db.collection('tesouraria_saldos').doc(conta),evt=db.collection('encomenda_eventos').doc('frete_pagamento_'+id);
+ await db.runTransaction(async tx=>{const d=await tx.get(ref),m=await tx.get(mov),sd=await tx.get(saldoRef),ed=await tx.get(evt);
+ if(!d.exists||d.data().estadoPagamentoFrete!=='PENDENTE'||m.exists||ed.exists)throw Error('Frete já liquidado.');
+ if(!sd.exists)throw Error('Conta sem saldo inicializado.');const antes=Number(sd.data().saldo)||0;if(antes+1e-7<valor)throw Error('Saldo insuficiente.');const agora=new Date();
+ tx.update(saldoRef,{saldo:antes-valor,moeda,ultimaOperacao:'frete_encomenda',ultimaEncomendaId:id,atualizadoEm:agora,atualizadoPorUid:user.uid});
+ tx.set(mov,{tipo:'frete_encomenda',natureza:'custo_encomenda',origem:conta,destino:'transportadora_externa',moedaOrigem:moeda,moedaDestino:moeda,valorOrigem:valor,valorDestino:0,custoEquivalenteStn:custoDb,taxaReferencia:taxa,encomendaId:id,uid:user.uid,role:'admin',usuario:user.email||'',data:agora,observacao:'Liquidação de frete pendente'});
+ tx.set(evt,{tipo:'PAGAMENTO_FRETE',encomendaId:id,uid:user.uid,data:agora,valor,moeda,conta,custoDb});
+ tx.update(ref,{estadoPagamentoFrete:'PAGO',valorFreteOriginal:valor,moedaFrete:moeda,taxaFrete:taxa,custoFreteDb:custoDb,contaPagamentoFrete:conta,movimentoTesourariaFreteId:mov.id,custoTotalReal:(Number(d.data().custoCompra)||0)+(Number(d.data().custosChegada)||0)+custoDb});
+ });alert('Frete liquidado com sucesso.');}catch(e){alert('Pagamento não realizado: '+e.message);}
+}
+function mdConfirmarChegada(id){if(usuarioRole!=='admin')return alert('Só ADMIN.');const e=mdEnc(id);if(!e||e.estado!=='EM_TRANSITO')return alert('Estado inválido.');document.getElementById('mdChegadaId').value=id;document.getElementById('mdDataChegada').value=new Date().toISOString().slice(0,10);document.getElementById('mdChegadaObs').value='';document.getElementById('mdModalChegada').classList.remove('hidden');}
+async function mdGuardarChegada(){if(usuarioRole!=='admin'||!navigator.onLine)return alert('ADMIN online obrigatório.');const id=document.getElementById('mdChegadaId').value,dataChegada=document.getElementById('mdDataChegada').value,obs=document.getElementById('mdChegadaObs').value.trim();if(!dataChegada)return alert('Informe a data de chegada.');if(!confirm('Confirmar receção física na loja?'))return;try{const user=auth.currentUser,ref=db.collection('encomendas').doc(id),evt=db.collection('encomenda_eventos').doc('chegada_'+id);await db.runTransaction(async tx=>{const d=await tx.get(ref),e=await tx.get(evt);if(!d.exists||d.data().estado!=='EM_TRANSITO'||e.exists)throw Error('Chegada já confirmada ou estado alterado.');const agora=new Date();tx.set(evt,{tipo:'CHEGADA',encomendaId:id,dataChegada,observacao:obs,uid:user.uid,data:agora});tx.update(ref,{estado:'RECEBIDA_LOJA',dataChegada,observacaoChegada:obs,chegadaEventoId:evt.id,recebidoPorUid:user.uid});});mdFechar('mdModalChegada');alert('Recebida na loja. A entrega fica disponível.');}catch(e){alert('Chegada não registada: '+e.message);}}
 
 /* =========================================================================
    FASE 5.2 — MÓDULO DE DESPESAS OPERACIONAIS
@@ -10477,7 +10523,7 @@ async function f6227ConfirmarCompra(){
   const fornecedor=(document.getElementById("f6227CompraFornecedor")?.value||"").trim();
   if(!fornecedor)return alert("Informe o fornecedor / plataforma da compra.");
   if(f622SaldoLocal(compra.conta)+1e-7<compra.valor)return alert(`Saldo insuficiente em ${f622NomeConta(compra.conta)}.`);
-  if(!confirm(`REGISTAR COMPRA?\n\n${enc.cliente} — ${enc.produto}\n${f622Fmt(compra.valor,compra.moeda)} de ${f622NomeConta(compra.conta)}\nCusto: ${compra.custoDb.toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:2})} Db\nFornecedor: ${fornecedor}\n\nA Tesouraria será debitada e a encomenda passará para EM TRÂNSITO.`))return;
+  if(!confirm(`REGISTAR COMPRA?\n\n${enc.cliente} — ${enc.produto}\n${f622Fmt(compra.valor,compra.moeda)} de ${f622NomeConta(compra.conta)}\nCusto: ${compra.custoDb.toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:2})} Db\nFornecedor: ${fornecedor}\n\nA Tesouraria será debitada e a encomenda ficará COMPRADA — AGUARDA ENVIO.`))return;
   const btn=document.getElementById("btnF6227ConfirmarCompra");if(btn)btn.disabled=true;
   try{
     const user=auth.currentUser;if(!user)throw new Error("Sessão expirada.");
@@ -10493,10 +10539,10 @@ async function f6227ConfirmarCompra(){
       const saldoDepois=saldoAntes-compra.valor,agora=new Date();
       tx.update(saldoRef,{saldo:saldoDepois,moeda:compra.moeda,atualizadoEm:agora,atualizadoPorUid:user.uid,atualizadoPorUsuario:user.email||"",ultimaOperacao:"compra_encomenda",ultimaEncomendaId:encId});
       tx.set(tesRef,f622MovCompra({encId,solId:d.solicitacaoId||null,produto:d.produto,cliente:d.cliente,conta:compra.conta,moeda:compra.moeda,valor:compra.valor,taxa:compra.taxa,custoDb:compra.custoDb,fornecedor,user,agora}));
-      tx.update(encRef,{custoCompra:compra.custoDb,custoTotalReal:compra.custoDb,lucroReal:null,contaPagamentoCompra:compra.conta,moedaCompra:compra.moeda,valorPagoCompra:compra.valor,taxaReferenciaCompra:compra.taxa,fornecedorCompra:fornecedor,movimentoTesourariaCompraId:tesRef.id,saldoContaCompraAntes:saldoAntes,saldoContaCompraDepois:saldoDepois,estado:"EM_TRANSITO",dataCompra:agora,compraRegistadaPorUid:user.uid,compraRegistadaPorUsuario:user.email||""});
+      tx.update(encRef,{custoCompra:compra.custoDb,custoTotalReal:compra.custoDb,lucroReal:null,contaPagamentoCompra:compra.conta,moedaCompra:compra.moeda,valorPagoCompra:compra.valor,taxaReferenciaCompra:compra.taxa,fornecedorCompra:fornecedor,movimentoTesourariaCompraId:tesRef.id,saldoContaCompraAntes:saldoAntes,saldoContaCompraDepois:saldoDepois,estado:"COMPRADA_AGUARDA_ENVIO",dataCompra:agora,compraRegistadaPorUid:user.uid,compraRegistadaPorUsuario:user.email||""});
     });
     f6227FecharCompra();
-    alert(`Compra registada com sucesso.\n\n${f622Fmt(compra.valor,compra.moeda)} debitados de ${f622NomeConta(compra.conta)}.\nA encomenda está agora EM TRÂNSITO.`);
+    alert(`Compra registada com sucesso.\n\n${f622Fmt(compra.valor,compra.moeda)} debitados de ${f622NomeConta(compra.conta)}.\nA encomenda aguarda agora o registo do envio.`);
   }catch(e){alert("Erro ao registar compra: "+(e.message||e));}
   finally{if(btn)btn.disabled=false;}
 }
