@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.11.11-039">
+<meta name="mdstp-build" content="2026.11.26-040">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -1955,6 +1955,13 @@ tr:nth-child(even) { background-color: #f8fafc; }
         <input id="ptTaxaCambioItem" type="number" min="0.01" step="0.01" value="26.00" placeholder="Taxa Db/€ (usada se o custo for em Db)" oninput="atualizarResumoCompraArmazem()">
         <input id="ptFornecedorItem" placeholder="Fornecedor / Loja">
         <input id="ptObservacaoItem" placeholder="Observação / referência (opcional)" style="grid-column:1/-1;">
+        <div style="grid-column:1/-1;border:1px solid #cbd5e1;border-radius:10px;padding:12px;">
+          <label for="ptFotoItem" style="font-weight:700;">📷 Foto do produto (opcional)</label>
+          <input id="ptFotoItem" type="file" accept="image/*" onchange="armFotoSelecionar(this)" style="display:block;margin:8px 0;max-width:100%;">
+          <img id="ptFotoPreview" alt="Pré-visualização do produto" hidden style="max-width:180px;max-height:180px;object-fit:contain;border-radius:8px;">
+          <button type="button" class="btn-secondary" onclick="armFotoLimpar()">Remover foto</button>
+          <small id="ptFotoEstado" role="status" style="display:block;"></small>
+        </div>
         <div id="ptVariantesBox" style="grid-column:1/-1;border:1px solid #bfdbfe;border-radius:10px;padding:12px;background:#f8fafc;">
           <label style="display:flex;align-items:center;gap:8px;font-weight:800;color:#334155;">
             <input id="ptTemVariantes" type="checkbox" onchange="v6230AlternarVariantesPT()"> Artigo possui variantes
@@ -11709,7 +11716,30 @@ function armMovTesPayload(tipo, conta, moeda, valor, ref, obs){
     data:new Date()
   };
 }
-function armLimparCompra(){ window.v6230VariantesPTPendentes=[]; const _vchk=document.getElementById("ptTemVariantes"); if(_vchk)_vchk.checked=false; const _vbox=document.getElementById("ptVariantesLinhas"); if(_vbox)_vbox.innerHTML=""; setTimeout(()=>{try{v6230AlternarVariantesPT();}catch(e){}},0);
+let armFotoAtual="", armFotoOcupada=false, armFotoSeq=0;
+function armFotoLimpar(){
+  armFotoSeq++; armFotoAtual=""; armFotoOcupada=false;
+  const input=document.getElementById("ptFotoItem"), img=document.getElementById("ptFotoPreview"), status=document.getElementById("ptFotoEstado");
+  if(input)input.value=""; if(img){img.hidden=true;img.removeAttribute("src");} if(status)status.textContent="";
+}
+function armFotoValida(v){return typeof v==="string" && v.length<=120000 && /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(v)?v:"";}
+function armFotoMini(v){const foto=armFotoValida(v);return foto?`<img src="${foto}" alt="Foto do artigo" loading="lazy" style="width:56px;height:56px;object-fit:contain;vertical-align:middle;margin-right:8px;border-radius:6px;">`:"";}
+async function armFotoSelecionar(input){
+  const file=input.files?.[0]; armFotoLimpar(); if(!file)return;
+  const seq=armFotoSeq, status=document.getElementById("ptFotoEstado");
+  if(!file.type.startsWith("image/")||file.size>20*1024*1024){status.textContent="Escolha uma imagem até 20 MB.";return;}
+  armFotoOcupada=true; status.textContent="A preparar fotografia...";
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image(); img.src=url; await img.decode();
+    const canvas=document.createElement("canvas"); let size=640, result="";
+    for(let i=0;i<8;i++){const scale=Math.min(1,size/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.max(1,Math.round(img.naturalWidth*scale));canvas.height=Math.max(1,Math.round(img.naturalHeight*scale));const ctx=canvas.getContext("2d");ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0,canvas.width,canvas.height);result=canvas.toDataURL("image/jpeg",0.72);if(armFotoValida(result))break;size=Math.floor(size*0.75);}
+    if(!armFotoValida(result))throw new Error("Imagem demasiado grande.");
+    if(seq!==armFotoSeq)return; armFotoAtual=result; const preview=document.getElementById("ptFotoPreview");preview.src=result;preview.hidden=false;status.textContent="Foto pronta para registar.";
+  }catch(e){if(seq===armFotoSeq)status.textContent="Não foi possível abrir a imagem. Experimente JPG ou PNG.";}
+  finally{URL.revokeObjectURL(url);if(seq===armFotoSeq)armFotoOcupada=false;}
+}
+function armLimparCompra(){ armFotoLimpar(); window.v6230VariantesPTPendentes=[]; const _vchk=document.getElementById("ptTemVariantes"); if(_vchk)_vchk.checked=false; const _vbox=document.getElementById("ptVariantesLinhas"); if(_vbox)_vbox.innerHTML=""; setTimeout(()=>{try{v6230AlternarVariantesPT();}catch(e){}},0);
   ["ptNomeItem","ptCategoriaItem","ptQtdItem","ptCustoUnitItem","ptFornecedorItem","ptObservacaoItem"].forEach(id=>{const e=document.getElementById(id); if(e)e.value="";});
   const t=document.getElementById("ptTaxaCambioItem"); if(t)t.value="26.00";
   atualizarResumoCompraArmazem();
@@ -11735,6 +11765,8 @@ function atualizarResumoCompraArmazem(){
 }
 
 async function cadastrarItemSoltoPT(){
+  if(armFotoOcupada)return alert("Aguarde a preparação da fotografia.");
+  const foto=armFotoValida(armFotoAtual);
   if(!usuarioPodeArmazemPT()) return alert("Acesso restrito ao Administrador / Estoque.");
   if(!navigator.onLine) return alert("Esta operação exige ligação à internet.");
   const nome=document.getElementById("ptNomeItem")?.value.trim()||"";
@@ -11760,7 +11792,7 @@ async function cadastrarItemSoltoPT(){
     const agora=new Date();
     try{
       const batch=db.batch();
-      batch.set(reqRef,{nome,categoria,quantidade,custoUnitario,moeda,contaPagamento,taxaCambio:moeda==="STN"?taxaCambio:null,custoEuroUnitario,total,fornecedor,observacao,temVariantes:Array.isArray(window.v6230VariantesPTPendentes)&&window.v6230VariantesPTPendentes.length>0,variantes:v6230NormalizarVariantes(window.v6230VariantesPTPendentes||[]),estado:"PENDENTE_APROVACAO",usuario:user.email,nomeUsuario:usuarioNome||"",uid:user.uid,role:usuarioRole,data:agora});
+      batch.set(reqRef,{nome,categoria,foto,quantidade,custoUnitario,moeda,contaPagamento,taxaCambio:moeda==="STN"?taxaCambio:null,custoEuroUnitario,total,fornecedor,observacao,temVariantes:Array.isArray(window.v6230VariantesPTPendentes)&&window.v6230VariantesPTPendentes.length>0,variantes:v6230NormalizarVariantes(window.v6230VariantesPTPendentes||[]),estado:"PENDENTE_APROVACAO",usuario:user.email,nomeUsuario:usuarioNome||"",uid:user.uid,role:usuarioRole,data:agora});
       batch.set(histRef,{...armHistoricoPayload("COMPRA_SOLICITADA",{referencia:nome,compraSolicitacaoId:reqRef.id,quantidade,valor:total,moeda,contaPagamento,fornecedor,estado:"PENDENTE_APROVACAO",observacao}),data:agora});
       await batch.commit();
       armLimparCompra();
@@ -11784,7 +11816,7 @@ async function cadastrarItemSoltoPT(){
   try{
     await db.runTransaction(async tx=>{
       const agora=new Date();
-      tx.set(itemRef,{nome,categoria,quantidade,custoUnitarioOriginal:custoUnitario,moedaCompra:moeda,taxaCambioCompra:moeda==="STN"?taxaCambio:null,custoEuroUnitario,custoEuroUnitarioBase:custoEuroUnitario,fornecedor,contaPagamento,temVariantes:Array.isArray(window.v6230VariantesPTPendentes)&&window.v6230VariantesPTPendentes.length>0,variantes:v6230NormalizarVariantes(window.v6230VariantesPTPendentes||[]),estado:"EM_LISBOA",usuario:user.email,nomeUsuario:usuarioNome||"",uid:user.uid,role:usuarioRole,dataRegisto:agora});
+      tx.set(itemRef,{nome,categoria,foto,quantidade,custoUnitarioOriginal:custoUnitario,moedaCompra:moeda,taxaCambioCompra:moeda==="STN"?taxaCambio:null,custoEuroUnitario,custoEuroUnitarioBase:custoEuroUnitario,fornecedor,contaPagamento,temVariantes:Array.isArray(window.v6230VariantesPTPendentes)&&window.v6230VariantesPTPendentes.length>0,variantes:v6230NormalizarVariantes(window.v6230VariantesPTPendentes||[]),estado:"EM_LISBOA",usuario:user.email,nomeUsuario:usuarioNome||"",uid:user.uid,role:usuarioRole,dataRegisto:agora});
       tx.set(tesRef,armMovTesPayload("compra_estoque",contaPagamento,moeda,total,itemRef.id,`Compra Armazém PT — ${nome}${fornecedor?" — "+fornecedor:""}`));
       tx.set(histRef,{...armHistoricoPayload("COMPRA_APROVADA",{referencia:nome,itemId:itemRef.id,quantidade,valor:total,moeda,contaPagamento,fornecedor,estado:"APROVADA",observacao}),data:agora});
     });
@@ -11933,7 +11965,7 @@ async function aprovarCompraArmazem(id){
   if(!armSaldoSuficiente(r.contaPagamento,r.total))return alert(`Saldo insuficiente em ${armNomeConta(r.contaPagamento)}. A aprovação foi bloqueada.`);
   if(!confirm(`Aprovar compra?\n${r.quantidade} × ${r.nome}\n${armFmtValor(r.total,r.moeda)} de ${armNomeConta(r.contaPagamento)}`))return;
   const reqRef=db.collection("armazem_compra_solicitacoes").doc(id), itemRef=db.collection("armazem_pt").doc(), tesRef=db.collection("tesouraria_movimentos").doc(), histRef=db.collection("armazem_movimentos").doc();
-  try{await db.runTransaction(async tx=>{const doc=await tx.get(reqRef); if(!doc.exists||doc.data().estado!=="PENDENTE_APROVACAO")throw new Error("Solicitação já decidida."); const d=doc.data(), agora=new Date(); tx.set(itemRef,{nome:d.nome,categoria:d.categoria||"Geral",quantidade:Number(d.quantidade)||0,custoUnitarioOriginal:Number(d.custoUnitario)||0,moedaCompra:d.moeda,taxaCambioCompra:d.taxaCambio||null,custoEuroUnitario:Number(d.custoEuroUnitario)||0,custoEuroUnitarioBase:Number(d.custoEuroUnitario)||0,fornecedor:d.fornecedor||"",contaPagamento:d.contaPagamento,temVariantes:!!d.temVariantes,variantes:v6230NormalizarVariantes(d.variantes||[]),estado:"EM_LISBOA",usuario:d.usuario,nomeUsuario:d.nomeUsuario||"",uid:d.uid,role:d.role||"estoque",dataRegisto:agora,solicitacaoCompraId:id}); tx.set(tesRef,armMovTesPayload("compra_estoque",d.contaPagamento,d.moeda,Number(d.total)||0,itemRef.id,`Compra Armazém PT — ${d.nome}${d.fornecedor?" — "+d.fornecedor:""}`)); tx.update(reqRef,{estado:"APROVADA",itemId:itemRef.id,aprovadoPorUid:auth.currentUser.uid,aprovadoPorUsuario:auth.currentUser.email,dataAprovacao:agora}); tx.set(histRef,{...armHistoricoPayload("COMPRA_APROVADA",{referencia:d.nome,compraSolicitacaoId:id,itemId:itemRef.id,quantidade:d.quantidade,valor:d.total,moeda:d.moeda,contaPagamento:d.contaPagamento,fornecedor:d.fornecedor,estado:"APROVADA",observacao:d.observacao||""}),data:agora});}); alert("Compra aprovada. O saldo foi debitado e o artigo entrou no Armazém PT.");}catch(e){alert("Erro ao aprovar compra: "+(e.message||e));}
+  try{await db.runTransaction(async tx=>{const doc=await tx.get(reqRef); if(!doc.exists||doc.data().estado!=="PENDENTE_APROVACAO")throw new Error("Solicitação já decidida."); const d=doc.data(), agora=new Date(); tx.set(itemRef,{nome:d.nome,categoria:d.categoria||"Geral",foto:armFotoValida(d.foto),quantidade:Number(d.quantidade)||0,custoUnitarioOriginal:Number(d.custoUnitario)||0,moedaCompra:d.moeda,taxaCambioCompra:d.taxaCambio||null,custoEuroUnitario:Number(d.custoEuroUnitario)||0,custoEuroUnitarioBase:Number(d.custoEuroUnitario)||0,fornecedor:d.fornecedor||"",contaPagamento:d.contaPagamento,temVariantes:!!d.temVariantes,variantes:v6230NormalizarVariantes(d.variantes||[]),estado:"EM_LISBOA",usuario:d.usuario,nomeUsuario:d.nomeUsuario||"",uid:d.uid,role:d.role||"estoque",dataRegisto:agora,solicitacaoCompraId:id}); tx.set(tesRef,armMovTesPayload("compra_estoque",d.contaPagamento,d.moeda,Number(d.total)||0,itemRef.id,`Compra Armazém PT — ${d.nome}${d.fornecedor?" — "+d.fornecedor:""}`)); tx.update(reqRef,{estado:"APROVADA",itemId:itemRef.id,aprovadoPorUid:auth.currentUser.uid,aprovadoPorUsuario:auth.currentUser.email,dataAprovacao:agora}); tx.set(histRef,{...armHistoricoPayload("COMPRA_APROVADA",{referencia:d.nome,compraSolicitacaoId:id,itemId:itemRef.id,quantidade:d.quantidade,valor:d.total,moeda:d.moeda,contaPagamento:d.contaPagamento,fornecedor:d.fornecedor,estado:"APROVADA",observacao:d.observacao||""}),data:agora});}); alert("Compra aprovada. O saldo foi debitado e o artigo entrou no Armazém PT.");}catch(e){alert("Erro ao aprovar compra: "+(e.message||e));}
 }
 async function rejeitarCompraArmazem(id){
   if(usuarioRole!=="admin")return; const r=solicitacoesCompraArmazem.find(x=>x.id===id); if(!r)return; const motivo=prompt("Motivo da rejeição (obrigatório):",""); if(!motivo?.trim())return alert("Informe o motivo."); const reqRef=db.collection("armazem_compra_solicitacoes").doc(id), histRef=db.collection("armazem_movimentos").doc(); try{await db.runTransaction(async tx=>{const d=await tx.get(reqRef); if(!d.exists||d.data().estado!=="PENDENTE_APROVACAO")throw new Error("Solicitação já decidida."); const agora=new Date(); tx.update(reqRef,{estado:"REJEITADA",motivoRejeicao:motivo.trim(),rejeitadoPorUid:auth.currentUser.uid,rejeitadoPorUsuario:auth.currentUser.email,dataRejeicao:agora}); tx.set(histRef,{...armHistoricoPayload("COMPRA_REJEITADA",{referencia:r.nome,compraSolicitacaoId:id,quantidade:r.quantidade,valor:r.total,moeda:r.moeda,contaPagamento:r.contaPagamento,fornecedor:r.fornecedor,estado:"REJEITADA",observacao:motivo.trim()}),data:agora});});}catch(e){alert("Erro: "+(e.message||e));}
@@ -12207,7 +12239,7 @@ function armBadgeEstado(e){const s=String(e||""); const cor=s.includes("REJEIT")
 function renderizarSolicitacoesArmazem(){
   const admin=usuarioRole==="admin"||usuarioRole==="gerente";
   const compra=document.getElementById("listaSolicitacoesCompraArmazem"),desp=document.getElementById("listaSolicitacoesDespachoArmazem"),ac=document.getElementById("listaSolicitacoesAcertoArmazem");
-  if(compra)compra.innerHTML=solicitacoesCompraArmazem.map(r=>`<tr><td><small>${armData(r.data)}</small></td><td>${r.nomeUsuario||r.usuario||"-"}</td><td><b>${r.nome}</b></td><td>${r.quantidade}</td><td>${armFmtValor(r.total,r.moeda)}</td><td>${armNomeConta(r.contaPagamento)}</td><td>${armBadgeEstado(r.estado)}</td><td>${admin&&r.estado==="PENDENTE_APROVACAO"?`<button class="btn-success btn-acao" onclick="aprovarCompraArmazem('${r.id}')">Aprovar</button> <button class="btn-danger btn-acao" onclick="rejeitarCompraArmazem('${r.id}')">Rejeitar</button>`:"—"}</td></tr>`).join("")||'<tr><td colspan="8" style="color:#94a3b8;">Nenhuma solicitação.</td></tr>';
+  if(compra)compra.innerHTML=solicitacoesCompraArmazem.map(r=>`<tr><td><small>${armData(r.data)}</small></td><td>${r.nomeUsuario||r.usuario||"-"}</td><td>${armFotoMini(r.foto)}<b>${r.nome}</b></td><td>${r.quantidade}</td><td>${armFmtValor(r.total,r.moeda)}</td><td>${armNomeConta(r.contaPagamento)}</td><td>${armBadgeEstado(r.estado)}</td><td>${admin&&r.estado==="PENDENTE_APROVACAO"?`<button class="btn-success btn-acao" onclick="aprovarCompraArmazem('${r.id}')">Aprovar</button> <button class="btn-danger btn-acao" onclick="rejeitarCompraArmazem('${r.id}')">Rejeitar</button>`:"—"}</td></tr>`).join("")||'<tr><td colspan="8" style="color:#94a3b8;">Nenhuma solicitação.</td></tr>';
   if(desp)desp.innerHTML=solicitacoesDespachoArmazem.map(r=>`<tr><td><small>${armData(r.data)}</small></td><td>${r.nomeUsuario||r.usuario||"-"}</td><td><b>${r.identificador}</b></td><td>${(r.itensSnapshot||[]).length}</td><td>${armFmtValor(r.freteValor,r.freteMoeda)}</td><td>${Number(r.freteValor)>0?armNomeConta(r.contaPagamento):"Sem custo"}</td><td>${armBadgeEstado(r.estado)}</td><td>${admin&&r.estado==="PENDENTE_APROVACAO"?`<button class="btn-success btn-acao" onclick="aprovarDespachoArmazem('${r.id}')">Aprovar</button> <button class="btn-danger btn-acao" onclick="rejeitarDespachoArmazem('${r.id}')">Rejeitar</button>`:"—"}</td></tr>`).join("")||'<tr><td colspan="8" style="color:#94a3b8;">Nenhuma solicitação.</td></tr>';
   if(ac)ac.innerHTML=solicitacoesAcertoArmazem.map(r=>`<tr><td><small>${armData(r.data)}</small></td><td>${r.nomeUsuario||r.usuario||"-"}</td><td><b>${r.identificadorLote||r.loteId||"-"}</b></td><td>${armFmtValor(r.valor,r.moeda)}</td><td>${armNomeConta(r.contaPagamento)}</td><td>${r.incorporarAoCusto?"📦 SIM":"💸 NÃO"}</td><td>${armBadgeEstado(r.estado)}</td><td>${admin&&r.estado==="PENDENTE_APROVACAO"?`<button class="btn-success btn-acao" onclick="aprovarAcertoArmazem('${r.id}')">Aprovar</button> <button class="btn-danger btn-acao" onclick="rejeitarAcertoArmazem('${r.id}')">Rejeitar</button>`:"—"}</td></tr>`).join("")||'<tr><td colspan="8" style="color:#94a3b8;">Nenhuma solicitação.</td></tr>';
 }
@@ -12273,7 +12305,7 @@ function carregarArmazemPTTresPassos(){
   try{ iniciarListenerTesouraria(); }catch(e){ console.warn("Tesouraria no Armazém:",e); }
   armAtualizarTesouraria6233().catch(e=>console.warn("Atualização de saldo no Armazém:",e));
   if(listenerArmazemPT)listenerArmazemPT(); if(listenerLotesPT)listenerLotesPT();
-  listenerArmazemPT=db.collection("armazem_pt").orderBy("dataRegisto","desc").onSnapshot(s=>{todosItensSoltosPT=[]; let h=""; s.forEach(d=>{const i={id:d.id,...d.data()}; if(i.estado!=="EM_LISBOA")return; todosItensSoltosPT.push(i); const eur=Number(i.custoEuroUnitario)||Number(i.custoEuroUnitarioBase)||0; const subtotalEur=(Number(i.quantidade)||0)*eur; const original=Number(i.custoUnitarioOriginal)||eur; const moeda=i.moedaCompra||"EUR"; h+=`<tr><td><b>${i.nome}</b>${i.temVariantes?`<div style="font-size:10px;color:#64748b;margin-top:3px;">${v6230Esc(v6230ResumoVariantes(i.variantes||[]))}</div>`:""}</td><td>${i.categoria||"Geral"}</td><td><b>${i.quantidade} un</b></td><td>${armFmtValor(original,moeda)}</td><td>${subtotalEur.toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:2})} €</td><td>${i.fornecedor||"-"}</td><td><small>${armData(i.dataRegisto)}</small></td></tr>`;}); listaItensSoltosPT.innerHTML=h||'<tr><td colspan="7" style="color:#94a3b8;">Nenhum artigo oficial aguardando lote.</td></tr>'; armRenderSelecaoDespachoPT();},e=>console.warn("Armazém PT",e));
+  listenerArmazemPT=db.collection("armazem_pt").orderBy("dataRegisto","desc").onSnapshot(s=>{todosItensSoltosPT=[]; let h=""; s.forEach(d=>{const i={id:d.id,...d.data()}; if(i.estado!=="EM_LISBOA")return; todosItensSoltosPT.push(i); const eur=Number(i.custoEuroUnitario)||Number(i.custoEuroUnitarioBase)||0; const subtotalEur=(Number(i.quantidade)||0)*eur; const original=Number(i.custoUnitarioOriginal)||eur; const moeda=i.moedaCompra||"EUR"; h+=`<tr><td>${armFotoMini(i.foto)}<b>${i.nome}</b>${i.temVariantes?`<div style="font-size:10px;color:#64748b;margin-top:3px;">${v6230Esc(v6230ResumoVariantes(i.variantes||[]))}</div>`:""}</td><td>${i.categoria||"Geral"}</td><td><b>${i.quantidade} un</b></td><td>${armFmtValor(original,moeda)}</td><td>${subtotalEur.toLocaleString("pt-PT",{minimumFractionDigits:2,maximumFractionDigits:2})} €</td><td>${i.fornecedor||"-"}</td><td><small>${armData(i.dataRegisto)}</small></td></tr>`;}); listaItensSoltosPT.innerHTML=h||'<tr><td colspan="7" style="color:#94a3b8;">Nenhum artigo oficial aguardando lote.</td></tr>'; armRenderSelecaoDespachoPT();},e=>console.warn("Armazém PT",e));
   listenerLotesPT=db.collection("lotes_pt").orderBy("dataEnvio","desc").onSnapshot(s=>{todosLotesPT=[];let h="";s.forEach(d=>{const l={id:d.id,...d.data()};todosLotesPT.push(l);const st=l.estado==="EM_TRANSITO"?'<span class="badge-em-transito">EM TRÂNSITO P/ STP</span>':'<span class="badge-concluido">RECEBIDO</span>'; const btn=l.estado==="EM_TRANSITO"?((usuarioRole==="admin"||usuarioRole==="gerente")?`<button class="btn-success btn-acao" onclick="abrirModalRecebimentoLoteST('${l.id}')">🛬 Receber e consolidar</button>`:`<span style="color:#92400e;font-weight:700;font-size:11px;">⏳ Aguardando receção pelo ADMIN/GERENTE</span>`):"—"; const nomes=(l.itens||[]).map(i=>`${i.nome} (${i.quantidade}un)`).join(", "); const compra=Number(l.custoTotalItensEuro)||0; const frete=Number(l.custoFreteEuro)||0; const taxaRec=Number(l.taxaCambioRecebimento)||0; const acertoSTN=Number(l.acertoIncorporadoSTN)||0; const acertoEUR=taxaRec>0?acertoSTN/taxaRec:0; const custoFinal=compra+frete+acertoEUR; h+=`<tr><td><b>${l.identificador}</b></td><td><small>${nomes}</small></td><td>${compra.toFixed(2)} €</td><td>${frete.toFixed(2)} €</td><td>${l.estado==="RECEBIDO"?acertoEUR.toFixed(2)+" €":"—"}</td><td><b>${custoFinal.toFixed(2)} €</b></td><td>${st}</td><td><small>${armData(l.dataEnvio)}</small></td><td>${btn}</td></tr>`;});listaLotesEmTransitoPT.innerHTML=h||'<tr><td colspan="9" style="color:#94a3b8;">Nenhum lote enviado.</td></tr>';},e=>console.warn("Lotes PT",e));
   armIniciarListenersSolicitacoes(); armIniciarListenerHistorico();
   atualizarPagamentoCompraArmazemUI(); atualizarPagamentoFreteArmazemUI(); atualizarPagamentoAcertoArmazemUI();

@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.0",
-  "release": "6.24.9.0",
-  "build": "2026.11.11-039",
-  "notes": "Candidata de testes: envio, frete e chegada separados da entrega; nao publicar sem homologacao financeira."
+  "version": "6.24.9.1",
+  "release": "6.24.9.1",
+  "build": "2026.11.26-040",
+  "notes": "Foto opcional no cadastro Armazém PT. Base 6.24.9.0; candidata para testes."
 }
