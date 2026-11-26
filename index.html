@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.11.26-040">
+<meta name="mdstp-build" content="2026.11.26-041">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -2916,6 +2916,7 @@ auth.onAuthStateChanged(async u => {
       return;
     }
     usuarioNome = String(dados.nome || "").trim();
+    if(usuarioRole === "gerente") window.f611IniciarSincronizacao?.();
 
     userEmailSpan.innerText = u.email || "";
     userRoleSpan.innerText = usuarioRole;
@@ -12798,7 +12799,7 @@ if(_f610ConstruirNotif) construirNotificacoesAdmin=function(){const n=_f610Const
    Uma identidade, dois contextos. Nunca altera o role real do utilizador.
    ========================================================================= */
 (function(){
-  let subDocRef611=null, subUnsub611=null;
+  let subDocRef611=null, subUnsub611=null, subUid611=null, subBusy611=false;
   window.f611SubAtiva=false;
   window.f611SubDados=null;
 
@@ -12846,7 +12847,7 @@ if(_f610ConstruirNotif) construirNotificacoesAdmin=function(){const n=_f610Const
   }
 
   async function iniciarSub611(){
-    if(!ehGerente611()||!auth.currentUser) return;
+    if(!ehGerente611()||!auth.currentUser || subBusy611) return;
     if(caixaAtualObj?.estado==='aberto') return alert('Já existe um Caixa/Turno aberto nesta conta. Feche-o antes de iniciar uma nova substituição.');
     const opcoes='1 - Ausência da vendedora\n2 - Intervalo / pausa\n3 - Emergência operacional\n4 - Cobertura temporária\n5 - Outro';
     const n=prompt('Motivo obrigatório da substituição:\n\n'+opcoes,'1'); if(n===null) return;
@@ -12855,13 +12856,21 @@ if(_f610ConstruirNotif) construirNotificacoesAdmin=function(){const n=_f610Const
     let observacao=''; if(motivo==='Outro'){ observacao=(prompt('Descreva obrigatoriamente o motivo:','')||'').trim(); if(!observacao) return alert('A observação é obrigatória quando escolher Outro.'); }
     if(!confirm(`Ativar SUBSTITUIÇÃO OPERACIONAL?\n\nMotivo: ${motivo}${observacao?'\nObservação: '+observacao:''}\n\nA GERENTE poderá abrir o próprio turno e executar funções operacionais de balcão. As funções exclusivas do ADMIN continuarão bloqueadas.`)) return;
     const u=auth.currentUser, agora=new Date();
+    if(subBusy611) return;
+    subBusy611=true;
     try {
-      await db.collection('substituicoes_operacionais').doc(u.uid).set({uid:u.uid,usuario:u.email||'',nomeUsuario:usuarioNome||'',roleOriginal:'gerente',contexto:'substituicao_operacional',estado:'ativa',motivo,observacao,iniciadaEm:agora,encerradaEm:null,encerradaPorUid:null,encerradaPorUsuario:null},{merge:false});
-      await log611('SUBSTITUICAO_INICIADA',{motivo,observacao});
+      const ref=db.collection('substituicoes_operacionais').doc(u.uid);
+      const dados={uid:u.uid,usuario:u.email||'',nomeUsuario:usuarioNome||'',roleOriginal:'gerente',contexto:'substituicao_operacional',estado:'ativa',motivo,observacao,iniciadaEm:agora,encerradaEm:null,encerradaPorUid:null,encerradaPorUsuario:null};
+      const criada=await db.runTransaction(async tx=>{const atual=await tx.get(ref); if(atual.exists && atual.data().estado==='ativa') return false; tx.set(ref,dados); return true;});
+      if(auth.currentUser?.uid!==u.uid || !ehGerente611()) return;
+      ouvir611();
+      const confirmado=await ref.get({source:'server'});
+      receber611(confirmado,u.uid);
+      if(criada) { try { await log611('SUBSTITUICAO_INICIADA',{motivo,observacao}); } catch(e) { console.error(e); alert('Substituição gravada, mas falhou o registo de histórico: '+(e.message||e)); } }
     } catch(e) {
       console.error('Falha ao iniciar Substituição Operacional:', e);
-      alert('Não foi possível iniciar a Substituição Operacional.\n\n' + (e?.message || e));
-    }
+      alert('Não foi possível confirmar a substituição neste dispositivo. Consulte o estado antes de repetir.\n\n' + (e?.message || e));
+    } finally { subBusy611=false; }
   }
 
   async function encerrarSub611(){
@@ -12871,6 +12880,7 @@ if(_f610ConstruirNotif) construirNotificacoesAdmin=function(){const n=_f610Const
     const u=auth.currentUser, fim=new Date();
     await log611('SUBSTITUICAO_ENCERRADA',{encerradaEm:fim});
     await db.collection('substituicoes_operacionais').doc(u.uid).update({estado:'encerrada',encerradaEm:fim,encerradaPorUid:u.uid,encerradaPorUsuario:u.email||''});
+    receber611(await db.collection('substituicoes_operacionais').doc(u.uid).get({source:'server'}),u.uid);
   }
 
   function reporOpcao611(selectId,value,text){
@@ -12906,23 +12916,36 @@ if(_f610ConstruirNotif) construirNotificacoesAdmin=function(){const n=_f610Const
 
   function resetSessao611(){
     if(subUnsub611){ try{subUnsub611();}catch(e){} subUnsub611=null; }
-    subDocRef611=null;
+    subDocRef611=null; subUid611=null; subBusy611=false;
     window.f611SubAtiva=false;
     window.f611SubDados=null;
     try{ document.getElementById('cardSubstituicaoOperacional611')?.remove(); }catch(e){}
   }
   window.f611ResetSessao = resetSessao611;
 
+  function receber611(doc,uid){
+    if(auth.currentUser?.uid!==uid || !ehGerente611()) return;
+    const d=doc.exists?doc.data():null;
+    window.f611SubDados=d; window.f611SubAtiva=!!(d&&d.estado==='ativa');
+    try { aplicarContexto611(); } catch(e){ console.error('Interface substituição:',e); }
+    if(typeof carregarCaixaDoUsuario==='function') carregarCaixaDoUsuario();
+  }
   function ouvir611(){
+    const u=auth.currentUser; if(!u||!ehGerente611()) return;
+    if(subUnsub611 && subUid611===u.uid) return;
     if(subUnsub611){try{subUnsub611();}catch(e){} subUnsub611=null;}
-    const u=auth.currentUser; if(!u||!ehGerente611()){resetSessao611();return;}
+    subUid611=u.uid;
     subDocRef611=db.collection('substituicoes_operacionais').doc(u.uid);
-    subUnsub611=subDocRef611.onSnapshot(doc=>{
-      const d=doc.exists?doc.data():null; window.f611SubDados=d; window.f611SubAtiva=!!(d&&d.estado==='ativa');
-      aplicarContexto611();
-      if(typeof carregarCaixaDoUsuario==='function') carregarCaixaDoUsuario();
+    subUnsub611=subDocRef611.onSnapshot(doc=>receber611(doc,u.uid),e=>{
+      if(auth.currentUser?.uid!==u.uid) return;
+      subUnsub611=null;
+      console.error('Sincronização substituição:',e);
+      alert('Falha na sincronização da substituição. Volte à Gestão de Caixa ou recarregue a página. '+(e.message||e));
     });
   }
+  window.f611IniciarSincronizacao=ouvir611;
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden && ehGerente611()) ouvir611();});
+  window.addEventListener('online',()=>{if(ehGerente611()) ouvir611();});
 
   // Guards operacionais: mantém role real e adiciona apenas o contexto temporário.
   const abrirCaixaOriginal611=abrirCaixa;

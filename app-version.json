@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.1",
-  "release": "6.24.9.1",
-  "build": "2026.11.26-040",
-  "notes": "Foto opcional no cadastro Armazém PT. Base 6.24.9.0; candidata para testes."
+  "version": "6.24.9.2",
+  "release": "6.24.9.2",
+  "build": "2026.11.26-041",
+  "notes": "Correção sincronização substituição operacional; candidata para testes."
 }
