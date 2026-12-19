@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.3",
-  "release": "6.24.9.3",
-  "build": "2026.12.19-043",
-  "notes": "Venda com vários produtos (carrinho) e fatura sequencial FT-0000. Novo ficheiro carrinho-6.24.9.3.js; Rules: contadores/fatura_venda."
+  "version": "6.24.9.3.1",
+  "release": "6.24.9.3.1",
+  "build": "2026.12.19-044",
+  "notes": "Encomendas: estado 'Concluída' nos pedidos decididos; Comprovativo de encomenda no layout do comprovativo de venda (sinal, falta). Sem alterações às Rules."
 }

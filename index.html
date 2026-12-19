@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.12.19-043">
+<meta name="mdstp-build" content="2026.12.19-044">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -2486,7 +2486,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
   <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 8px; margin-bottom: 8px;">
     <h2 style="margin: 0; font-size: 16px;">Mundo Digital STP</h2>
     <p style="margin: 2px 0; font-size: 11px;">São Tomé e Príncipe</p>
-    <p style="margin: 2px 0; font-size: 12px; font-weight: bold;">COMPROVATIVO DE VENDA</p>
+    <p id="reciboTitulo" style="margin: 2px 0; font-size: 12px; font-weight: bold;">COMPROVATIVO DE VENDA</p>
   </div>
   <div style="font-size: 11px; margin-bottom: 8px;">
     <p style="margin: 2px 0;"><b>Data:</b> <span id="reciboData"></span></p>
@@ -6744,8 +6744,8 @@ function f5RenderizarLista() {
     if(enc.estado === 'CONCLUIDO') { lucro += lucroReal; custos += chegada; }
     const wa = enc.telefone ? `<a href="https://wa.me/${String(enc.telefone).replace(/[^0-9]/g,'')}" target="_blank" style="text-decoration:none;"><button class="btn-success btn-acao" style="background:#25d366;">📲 WA</button></a>` : '-';
     const estado = enc.estado === 'COMPRADA_AGUARDA_ENVIO' ? '<span class="badge-em-transito">COMPRADA — AGUARDA ENVIO</span>' : enc.estado === 'ENVIADA_AGUARDA_FRETE' ? '<span class="badge-em-transito">ENVIADA — AGUARDA FRETE</span>' : enc.estado === 'RECEBIDA_LOJA' ? '<span class="badge-em-transito">RECEBIDA NA LOJA</span>' : enc.estado === 'ANULADA_DUPLICADO' ? '<span style="color:#991b1b;font-weight:bold;">ANULADA — DUPLICADO</span>' : enc.estado === 'CONCLUIDO' ? '<span class="badge-concluido">CONCLUÍDO</span>' : (enc.estado === 'AGUARDANDO_COMPRA' ? '<span style="display:inline-block;background:#fef3c7;color:#92400e;border-radius:999px;padding:4px 8px;font-weight:800;font-size:11px;">🛒 AGUARDANDO COMPRA</span>' : '<span class="badge-em-transito">EM TRÂNSITO</span>');
-    const comprovativo = (!['CONCLUIDO','ANULADA_DUPLICADO'].includes(enc.estado))
-      ? `<button class="btn-secondary btn-acao" onclick="f620EmitirComprovativoEncomenda('${enc.id}')" title="Imprimir ou guardar comprovativo da encomenda">🧾 Comprovativo</button>`
+    const comprovativo = (enc.estado !== 'ANULADA_DUPLICADO')
+      ? `<button class="btn-secondary btn-acao" onclick="f62931EmitirFaturaEncomenda('${enc.id}')" title="Imprimir ou guardar o comprovativo da encomenda">🧾 Comprovativo</button>`
       : '';
     let acao;
     if(usuarioRole === 'admin') {
@@ -6762,7 +6762,7 @@ function f5RenderizarLista() {
           ? `${comprovativo} ${enc.estadoPagamentoFrete==='PENDENTE'?`<button class="btn-secondary btn-acao" onclick="mdPagarFretePendente('${enc.id}')">💸 Pagar frete pendente</button>`:''} <button class="btn-success btn-acao" onclick="mdConfirmarChegada('${enc.id}')">📦 Confirmar chegada</button>`
           : enc.estado === 'RECEBIDA_LOJA'
           ? `${comprovativo} ${enc.estadoPagamentoFrete==='PENDENTE'?`<button class="btn-secondary btn-acao" onclick="mdPagarFretePendente('${enc.id}')">💸 Pagar frete pendente</button>`:''} <button class="btn-success btn-acao" onclick="f5AbrirFinalizacao('${enc.id}')">🤝 Entregar</button>`
-          : `<span style="font-size:11px;color:#64748b;">Lucro: <b style="color:#059669;">${f5Moeda(lucroReal)}</b></span>`);
+          : `${comprovativo} <span style="font-size:11px;color:#64748b;">Lucro: <b style="color:#059669;">${f5Moeda(lucroReal)}</b></span>`);
 
       if(precisaRegularizarCompra) {
         acao += ` <button class="btn-secondary btn-acao" style="background:#d97706;color:white;" onclick="f6222AbrirRegularizacaoCompra('${enc.id}')">🧾 Regularizar Compra</button>`;
@@ -6880,6 +6880,55 @@ async function f620EmitirComprovativoEncomenda(id){
 
   document.body.classList.add("print-encomenda");
   const limpar=()=>document.body.classList.remove("print-encomenda");
+  window.addEventListener("afterprint",limpar,{once:true});
+  window.print();
+}
+
+/* 6.24.9.3.1 — estado legível nas colunas Ação dos pedidos já decididos. Só apresentação. */
+function f62931AcaoEstado(st){
+  if(st==="APROVADA"||st==="CONCLUIDA") return '<span style="font-size:11px;color:#047857;font-weight:800;">✅ Concluída</span>';
+  if(st==="REJEITADA") return '<span style="font-size:11px;color:#b91c1c;font-weight:800;">❌ Rejeitada</span>';
+  return '<span style="font-size:11px;color:#64748b;">Aguardando decisão</span>';
+}
+
+/* 6.24.9.3.1 — Comprovativo de encomenda no mesmo layout do comprovativo de venda.
+   Apenas lê a encomenda; não cria movimento nem altera dinheiro. */
+async function f62931EmitirFaturaEncomenda(id){
+  const enc=(todasEncomendas||[]).find(x=>x.id===id);
+  if(!enc) return alert("Encomenda não encontrada.");
+  const vend = usuarioRole==="venda1" || usuarioRole==="venda2";
+  if(vend && enc.uid !== auth.currentUser?.uid) return alert("Acesso restrito à própria encomenda.");
+  const concluida = enc.estado==="CONCLUIDO";
+  const total=Number(enc.valorTotal)||0, sinal=Number(enc.sinalPago)||0, qtd=Math.max(1,Number(enc.quantidade)||1);
+  const falta=Math.max(0,total-sinal);
+  const nome=await obterNomeUsuarioParaComprovativo(enc.uid, enc.nomeUsuario);
+  const dt=obterDataSegura(concluida ? (enc.dataConclusao||enc.data) : enc.data);
+  const m=v=>(Number(v)||0).toLocaleString("pt-PT",{maximumFractionDigits:2});
+  document.body.classList.remove("print-encomenda");
+  document.getElementById("reciboTitulo").textContent = concluida ? "COMPROVATIVO DE ENCOMENDA" : "COMPROVATIVO DE ENCOMENDA (EM CURSO)";
+  reciboData.innerText = dt.toLocaleString("pt-PT");
+  reciboCliente.innerText = String(enc.cliente||"-");
+  const vn = nome || String(enc.usuario||"Funcionário");
+  reciboVendedor.innerText = vn.includes("@") ? "Funcionário" : vn;
+  reciboItem.innerText = String(enc.produto||"-");
+  reciboQtd.innerText = qtd;
+  reciboPrecoUnit.innerText = m(total/qtd);
+  reciboTotalItem.innerText = m(total);
+  reciboTotal.innerText = m(total);
+  const fSinal=String(enc.formaSinal||"-").replace(/^Dinheiro - Sinal Encomenda$/,"Dinheiro");
+  reciboPagamento.innerText = concluida && enc.formaPagamentoFinal ? `Sinal: ${fSinal} · Restante: ${enc.formaPagamentoFinal}` : fSinal;
+  reciboTrocoRow.style.display = "none";
+  const extra = concluida
+    ? `<p style="display:flex;justify-content:space-between;margin:4px 0;font-size:11px;"><span>Sinal recebido:</span><b>${m(sinal)} Db</b></p>
+       ${falta>0?`<p style="display:flex;justify-content:space-between;margin:4px 0;font-size:11px;"><span>Pago na entrega:</span><b>${m(Number(enc.valorFinalRecebido)||falta)} Db</b></p>`:''}
+       <p style="display:flex;justify-content:space-between;margin:4px 0;font-size:11px;"><span>Falta pagar:</span><b>0 Db</b></p>
+       <p style="margin:4px 0;font-size:11px;"><b>Estado:</b> Entregue / Concluída</p>`
+    : `<p style="display:flex;justify-content:space-between;margin:4px 0;font-size:11px;"><span>Sinal recebido:</span><b>${m(sinal)} Db</b></p>
+       <p style="display:flex;justify-content:space-between;margin:4px 0;font-size:11px;"><span>Falta pagar:</span><b>${m(falta)} Db</b></p>
+       <p style="margin:4px 0;font-size:10px;">Encomenda em curso. O produto ainda não foi entregue.</p>`;
+  const box=document.createElement("div"); box.id="reciboExtraEnc"; box.innerHTML=extra;
+  reciboPagamento.parentElement.insertAdjacentElement("beforebegin",box);
+  const limpar=()=>{document.getElementById("reciboExtraEnc")?.remove();document.getElementById("reciboTitulo").textContent="COMPROVATIVO DE VENDA";};
   window.addEventListener("afterprint",limpar,{once:true});
   window.print();
 }
@@ -10965,7 +11014,7 @@ function renderizarSolicitacoesEncomenda651() {
     const acao = usuarioRole === "admin" && p.estado === "PENDENTE_APROVACAO"
       ? `<button class="btn-success btn-acao" onclick="f622AbrirAprovacaoEncomenda('${p.id}')">✅ Aprovar</button>
          <button class="btn-danger btn-acao" onclick="rejeitarEncomenda651('${p.id}')">❌ Rejeitar</button>`
-      : '<span style="font-size:11px;color:#64748b;">Aguardando decisão</span>';
+      : f62931AcaoEstado(p.estado);
     return `<tr>
       <td><small>${dataTxt651(p.data)}</small></td>
       <td><b>${String(p.cliente||"-")}</b></td>
@@ -10993,7 +11042,7 @@ function renderizarSolicitacoesTransferencia651() {
     const acao = usuarioRole === "admin" && p.estado === "PENDENTE_APROVACAO"
       ? `<button class="btn-success btn-acao" onclick="aprovarTransferencia651('${p.id}')">✅ Aprovar</button>
          <button class="btn-danger btn-acao" onclick="rejeitarTransferencia651('${p.id}')">❌ Rejeitar</button>`
-      : '<span style="font-size:11px;color:#64748b;">Aguardando decisão</span>';
+      : f62931AcaoEstado(p.estado);
     return `<tr>
       <td><small>${dataTxt651(p.data)}</small></td>
       <td><b>${dir}</b></td>
@@ -15811,6 +15860,6 @@ async function confirmarReembolsoBancario(vendaId){
 
 </script>
 
-<script src="carrinho-6.24.9.3.js?v=043"></script>
+<script src="carrinho-6.24.9.3.js?v=044"></script>
 </body>
 </html>
