@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.2.1",
-  "release": "6.24.9.2.1",
-  "build": "2026.12.19-042",
-  "notes": "Hotfix: ação ADMIN para anular contagem indevida no fecho (esperado 0, sem entrega). Sem alterações às Rules."
+  "version": "6.24.9.3",
+  "release": "6.24.9.3",
+  "build": "2026.12.19-043",
+  "notes": "Venda com vários produtos (carrinho) e fatura sequencial FT-0000. Novo ficheiro carrinho-6.24.9.3.js; Rules: contadores/fatura_venda."
 }
