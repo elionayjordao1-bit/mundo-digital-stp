@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.2",
-  "release": "6.24.9.2",
-  "build": "2026.11.26-041",
-  "notes": "Correção sincronização substituição operacional; candidata para testes."
+  "version": "6.24.9.2.1",
+  "release": "6.24.9.2.1",
+  "build": "2026.12.19-042",
+  "notes": "Hotfix: ação ADMIN para anular contagem indevida no fecho (esperado 0, sem entrega). Sem alterações às Rules."
 }

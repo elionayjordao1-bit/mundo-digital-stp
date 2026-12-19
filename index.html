@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.11.26-041">
+<meta name="mdstp-build" content="2026.12.19-042">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -9969,10 +9969,15 @@ function renderizarPrestacoesTurnos63() {
     const erroZero = usuarioRole === "admin" && Number(c.dinheiroContado) === 0 &&
       Number(c.dinheiroEsperado) > 0 && Number(c.valorPrestado || 0) === 0 &&
       !c.regularizacaoFechoId;
+    // FASE 6.24.9.2.1 — contagem indevida (esperado 0, nada entregue, nada na Tesouraria).
+    const contagemIndevida = usuarioRole === "admin" && pendente > 0.0001 &&
+      Number.isFinite(Number(c.dinheiroEsperado)) && Number(c.dinheiroEsperado) === 0 &&
+      Number(c.valorPrestado || 0) === 0 && !c.correcaoContagemIndevidaId;
     const acao = erroZero
       ? `<button class="btn-warning btn-acao" onclick="regularizarFechoZeroAdmin('${c.id}')">⚠️ Regularizar contagem 0</button>`
       : pendente > 0.0001
-        ? `<button class="btn-success btn-acao" onclick="abrirModalPrestacaoContas('${c.id}')">💵 Registar Entrega</button>`
+        ? `<button class="btn-success btn-acao" onclick="abrirModalPrestacaoContas('${c.id}')">💵 Registar Entrega</button>` +
+          (contagemIndevida ? ` <button class="btn-warning btn-acao" onclick="anularContagemIndevidaAdmin('${c.id}')">↩️ Anular contagem indevida</button>` : '')
         : '<span style="color:#15803d;font-weight:700;">Concluída</span>';
     return `<tr>
       <td><b>#${String(c.id||"").substring(0,6).toUpperCase()}</b></td>
@@ -10056,6 +10061,78 @@ async function regularizarFechoZeroAdmin(caixaId) {
   } catch(e) {
     console.error("Regularização de fecho zero:",e);
     alert("Não foi possível regularizar: " + (e.message||e));
+  }
+}
+
+/* FASE 6.24.9.2.1 — ANULAR CONTAGEM INDEVIDA (exclusivo ADMIN).
+   Caso: o funcionário declarou dinheiro no fecho, mas o esperado em caixa era 0
+   (ex.: venda paga por transferência) e nada foi entregue nem lançado na Tesouraria.
+   NÃO cria movimento na Tesouraria nem no caixa. NÃO altera vendas nem stock.
+   Preserva o valor original e regista quem autorizou, quando e porquê, no próprio turno.
+   Bloqueia se houver qualquer entrega/prestação associada ao turno. */
+async function anularContagemIndevidaAdmin(caixaId) {
+  if(usuarioRole !== "admin" || !auth.currentUser) return alert("Operação exclusiva do ADMIN.");
+  if(!navigator.onLine) return alert("É necessária ligação à internet.");
+  const caixaRef = db.collection("caixas").doc(caixaId);
+  const corrId = "correcao_contagem_indevida_" + caixaId;
+  try {
+    const [caixaSnap, movsTurno] = await Promise.all([
+      caixaRef.get(),
+      db.collection("tesouraria_movimentos").where("turnoId", "==", caixaId).get()
+    ]);
+    if(!caixaSnap.exists) throw new Error("Turno não encontrado.");
+    const c = caixaSnap.data();
+    const contado = Number(c.dinheiroContado);
+    const esperado = Number(c.dinheiroEsperado);
+    if(c.estado !== "fechado" || c.prestacaoObrigatoria !== true ||
+       !Number.isFinite(contado) || contado <= 0 ||
+       !Number.isFinite(esperado) || esperado !== 0 ||
+       Number(c.valorPrestado || 0) !== 0 || c.correcaoContagemIndevidaId || c.regularizacaoFechoId) {
+      throw new Error("Este turno não está elegível (só se aplica a turno fechado com esperado 0, nada entregue e sem regularização anterior).");
+    }
+    let temPrestacao = false;
+    movsTurno.forEach(d => { if(d.data().tipo === "prestacao_contas") temPrestacao = true; });
+    if(temPrestacao) throw new Error("Já existe uma prestação de contas associada a este turno. É necessária auditoria manual antes de prosseguir.");
+
+    const motivo = prompt(
+      `Turno #${caixaId.substring(0,8).toUpperCase()}\nDinheiro esperado em caixa: 0 Db\nDinheiro contado por engano: ${contado.toLocaleString("pt-PT")} Db\n\nEsta ação NÃO movimenta dinheiro. Apenas anula a contagem indevida e fecha a prestação pendente.\n\nMotivo (obrigatório, mín. 15 caracteres):`,
+      "Erro de contagem no fecho: venda paga por transferência, sem dinheiro físico em caixa; nada foi entregue."
+    );
+    if(motivo === null) return;
+    if(motivo.trim().length < 15) return alert("Descreve o motivo com pelo menos 15 caracteres.");
+    if(!confirm(`CONFIRMAÇÃO\n\nTurno: #${caixaId.substring(0,8).toUpperCase()}\nContagem a anular: ${contado.toLocaleString("pt-PT")} Db  →  0 Db\n\nConfirma que NÃO existia dinheiro físico a mais e que NADA foi entregue à Reserva por este turno?\n\nNão será criado nenhum movimento na Tesouraria.`)) return;
+
+    const agora = new Date();
+    const user = auth.currentUser;
+    await db.runTransaction(async tx => {
+      const cx = await tx.get(caixaRef);
+      if(!cx.exists) throw new Error("Turno indisponível.");
+      const a = cx.data();
+      if(a.estado !== "fechado" || a.prestacaoObrigatoria !== true ||
+         Number(a.dinheiroContado) !== contado || Number(a.dinheiroEsperado) !== 0 ||
+         Number(a.valorPrestado || 0) !== 0 || a.correcaoContagemIndevidaId || a.regularizacaoFechoId) {
+        throw new Error("O turno mudou durante a operação ou já foi corrigido. Recarrega a página.");
+      }
+      tx.update(caixaRef, {
+        dinheiroContado: 0,
+        diferenca: 0,
+        valorPrestado: 0,
+        valorPrestacaoPendente: 0,
+        estadoPrestacao: "PRESTADA",
+        correcaoContagemIndevidaId: corrId,
+        correcaoContagemIndevidaData: agora,
+        correcaoContagemIndevidaUid: user.uid,
+        correcaoContagemIndevidaUsuario: user.email || "",
+        correcaoContagemIndevidaNome: usuarioNome || "",
+        correcaoContagemIndevidaMotivo: motivo.trim(),
+        dinheiroContadoOriginalCorrecao: contado,
+        diferencaOriginalCorrecao: Number(a.diferenca) || 0
+      });
+    });
+    alert("Contagem indevida anulada. Não foi criado nenhum movimento financeiro. A prestação deste turno ficou concluída (0 Db). Confirma o saldo da Tesouraria: não deve ter sido alterado.");
+  } catch(e) {
+    console.error("Anular contagem indevida:", e);
+    alert("Não foi possível anular: " + (e.message || e));
   }
 }
 
