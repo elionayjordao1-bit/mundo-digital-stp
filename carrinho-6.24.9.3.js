@@ -228,7 +228,7 @@
         }
         var saldoRef=db.collection("tesouraria_saldos").doc("banco_stp"), saldoDoc=null;
         var porTransferencia=(forma==="Transferencia");
-        var pendente=porTransferencia && usuarioRole==="gerente"; /* 6.24.9.3.2: gerente não credita o Banco; fica por confirmar pelo ADMIN */
+        var pendente=porTransferencia && ["gerente","venda1","venda2"].indexOf(usuarioRole)>=0; /* 6.24.9.3.2: gerente não credita o Banco; fica por confirmar pelo ADMIN */
         if(porTransferencia && !pendente){
           saldoDoc=await tx.get(saldoRef);
           if(!saldoDoc.exists) throw new Error("A conta Banco STP / DobraPay ainda não está inicializada na Tesouraria. A venda não foi gravada; peça ao ADMIN para inicializar a conta.");
@@ -339,7 +339,7 @@
       var reciboItens=itens.map(function(i){ return {nome:i.nome+(i.varianteRotulo?" ("+i.varianteRotulo+")":""),qtd:i.qtd,preco:i.preco,total:i.preco*i.qtd}; });
       carrinho=[]; mdCarrinhoFechar(); atualizarBarra();
       document.getElementById("mdCarRecebido").value=""; document.getElementById("mdCarCliente").value="";
-      imprimirReciboMulti({data:new Date().toLocaleString("pt-PT"),cliente:cliente,vendedor:usuarioNome||"Funcionário",fatura:faturaNumero,itens:reciboItens,total:total,pagamento:(forma==="Transferencia"&&usuarioRole==="gerente")?"Transferencia (por confirmar)":forma,troco:troco});
+      imprimirReciboMulti({data:new Date().toLocaleString("pt-PT"),cliente:cliente,vendedor:usuarioNome||"Funcionário",fatura:faturaNumero,itens:reciboItens,total:total,pagamento:(forma==="Transferencia"&&["gerente","venda1","venda2"].indexOf(usuarioRole)>=0)?"Transferencia (por confirmar)":forma,troco:troco});
     }catch(e){
       alert("Erro ao processar venda: "+(e.message||e)+"\nNada foi gravado. O carrinho foi mantido.");
     }finally{

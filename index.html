@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.12.20-045">
+<meta name="mdstp-build" content="2026.12.20-046">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -15586,8 +15586,8 @@ confirmarVendaModal=async function(){
       const pd=await tx.get(prodRef);if(!pd.exists)throw new Error("Produto não existe.");
       // Recebimentos por transferência atualizam Banco STP na mesma transação da venda.
       const vendaPorTransferencia = forma === "Transferencia";
-      // 6.24.9.3.2: GERENTE em Substituição não credita o Banco STP; a transferência fica POR CONFIRMAR pelo ADMIN.
-      const transfPendente = vendaPorTransferencia && usuarioRole === "gerente";
+      // 6.24.9.3.3 (gerente + VENDA1/VENDA2): não credita o Banco STP; a transferência fica POR CONFIRMAR pelo ADMIN.
+      const transfPendente = vendaPorTransferencia && ["gerente","venda1","venda2"].indexOf(usuarioRole)>=0;
       const saldoBancoRef = db.collection("tesouraria_saldos").doc("banco_stp");
       const movEntradaRef = db.collection("movimentacoes").doc("venda_transf_" + movRef.id);
       const tesVendaRef = db.collection("tesouraria_movimentos").doc("venda_transf_" + movRef.id);
@@ -15668,9 +15668,9 @@ confirmarVendaModal=async function(){
     });
     const troco=forma==="Dinheiro"?recebido-total:0;
     fecharModalVenda();
-    emitirReciboComprovativo({data:new Date().toLocaleString("pt-PT"),cliente:nome,vendedor:usuarioNome||"Funcionário",item:produtoVendaAtual?.nome||"",qtd:b.qtd,precoUnit:b.unit,total,pagamento:(forma==="Transferencia"&&usuarioRole==="gerente")?"Transferencia (por confirmar)":forma,troco,desconto:Math.max(0,b.total-total),precoTabela:b.total});
+    emitirReciboComprovativo({data:new Date().toLocaleString("pt-PT"),cliente:nome,vendedor:usuarioNome||"Funcionário",item:produtoVendaAtual?.nome||"",qtd:b.qtd,precoUnit:b.unit,total,pagamento:(forma==="Transferencia"&&["gerente","venda1","venda2"].indexOf(usuarioRole)>=0)?"Transferencia (por confirmar)":forma,troco,desconto:Math.max(0,b.total-total),precoTabela:b.total});
     f6240Reset();
-    if(forma==="Transferencia"&&usuarioRole==="gerente")alert("Venda registada. Transferência POR CONFIRMAR pelo ADMIN: o Banco STP só é creditado após a confirmação.");
+    if(forma==="Transferencia"&&["gerente","venda1","venda2"].indexOf(usuarioRole)>=0)alert("Venda registada. Transferência POR CONFIRMAR pelo ADMIN: o Banco STP só é creditado após a confirmação.");
   }catch(e){alert("Erro ao processar venda: "+(e.message||e));}
   finally{btn.dataset.f6240="";btn.disabled=false;}
 };
@@ -15878,7 +15878,7 @@ async function confirmarReembolsoBancario(vendaId){
 
 </script>
 
-<script src="carrinho-6.24.9.3.js?v=045"></script>
-<script src="transferencias-pendentes-6.24.9.3.2.js?v=045"></script>
+<script src="carrinho-6.24.9.3.js?v=046"></script>
+<script src="transferencias-6.24.9.3.3.js?v=046"></script>
 </body>
 </html>

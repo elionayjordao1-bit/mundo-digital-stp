@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.3.2",
-  "release": "6.24.9.3.2",
-  "build": "2026.12.20-045",
-  "notes": "GERENTE em Substituição: venda por transferência fica 'por confirmar'; ADMIN confirma/rejeita em 🏦 Transferências por confirmar (Banco STP só creditado após confirmação). Requer Rules novas (bloco transferencias_pendentes)."
+  "version": "6.24.9.3.3",
+  "release": "6.24.9.3.3",
+  "build": "2026.12.20-046",
+  "notes": "Transferências por confirmar estendidas a VENDA1/VENDA2; painel consolidado em Tesouraria (ADMIN) e 'As minhas transferências' no Caixa; aviso no fecho de turno. Requer Rules novas."
 }
