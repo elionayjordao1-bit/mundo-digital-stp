@@ -369,7 +369,7 @@ tr:nth-child(even) { background-color: #f8fafc; }
 <meta name="apple-mobile-web-app-title" content="Mundo Digital STP">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 
-<meta name="mdstp-build" content="2026.12.19-044">
+<meta name="mdstp-build" content="2026.12.20-045">
 
 <style id="v6231-variant-ui-fix">
 #varProdutoBox label, #ptVariantesBox label{
@@ -6326,6 +6326,7 @@ async function confirmarEstornoVenda() {
       const origDoc = await tx.get(originalRef);
       const estDoc = await tx.get(estornoRef);
       const prodDoc = await tx.get(produtoRef);
+      const pendTransfDoc = await tx.get(db.collection("transferencias_pendentes").doc(original.id));
 
       if(!origDoc.exists) throw new Error("A venda original já não existe.");
       if(estDoc.exists) throw new Error("Esta venda já foi estornada.");
@@ -6333,6 +6334,8 @@ async function confirmarEstornoVenda() {
 
       const orig = origDoc.data();
       if(orig.tipo !== "saida") throw new Error("A operação original não é uma venda.");
+      if(pendTransfDoc.exists && pendTransfDoc.data().estado === "PENDENTE") throw new Error("Transferência por confirmar: o ADMIN deve primeiro confirmar ou rejeitar em 🏦 Transferências por confirmar.");
+      const transfRejeitada = pendTransfDoc.exists && pendTransfDoc.data().estado === "REJEITADA";
       if(orig.produtoId !== original.produtoId) throw new Error("Produto da venda original divergente.");
 
       if(pagamentoDinheiro) {
@@ -6364,7 +6367,7 @@ async function confirmarEstornoVenda() {
         motivoEstorno: motivo,
         origem: "estorno_venda",
         estado: "CONCLUIDO",
-        ...(String(orig.formaPagamento||"").toLowerCase().includes("transfer") && !pagamentoDinheiro ? {estadoReembolso:"REEMBOLSO_PENDENTE",contaReembolso:"banco_stp"} : {}),
+        ...(String(orig.formaPagamento||"").toLowerCase().includes("transfer") && !pagamentoDinheiro && !transfRejeitada ? {estadoReembolso:"REEMBOLSO_PENDENTE",contaReembolso:"banco_stp"} : {}),
         usuario: user.email,
         nomeUsuario: usuarioNome || "Administrador",
         uid: user.uid,
@@ -15583,11 +15586,13 @@ confirmarVendaModal=async function(){
       const pd=await tx.get(prodRef);if(!pd.exists)throw new Error("Produto não existe.");
       // Recebimentos por transferência atualizam Banco STP na mesma transação da venda.
       const vendaPorTransferencia = forma === "Transferencia";
+      // 6.24.9.3.2: GERENTE em Substituição não credita o Banco STP; a transferência fica POR CONFIRMAR pelo ADMIN.
+      const transfPendente = vendaPorTransferencia && usuarioRole === "gerente";
       const saldoBancoRef = db.collection("tesouraria_saldos").doc("banco_stp");
       const movEntradaRef = db.collection("movimentacoes").doc("venda_transf_" + movRef.id);
       const tesVendaRef = db.collection("tesouraria_movimentos").doc("venda_transf_" + movRef.id);
       let saldoBancoDoc = null;
-      if(vendaPorTransferencia){
+      if(vendaPorTransferencia && !transfPendente){
         saldoBancoDoc = await tx.get(saldoBancoRef);
         if(!saldoBancoDoc.exists) throw new Error("A conta Banco STP / DobraPay ainda não está inicializada na Tesouraria. A venda não foi gravada; peça ao ADMIN para inicializar a conta.");
       }
@@ -15623,7 +15628,15 @@ confirmarVendaModal=async function(){
       const payload={produto:produtoVendaAtual.nome,produtoId:produtoVendaAtual.id,tipo:"saida",quantidade:b.qtd,valor:total,precoTabelaTotal:b.total,precoTabelaUnit:Number(produtoVendaAtual.venda)||0,descontoValor:desc,descontoPercent:b.total?desc/b.total*100:0,precoFinalTotal:total,formaPagamento:forma,cliente:nome,usuario:auth.currentUser.email,nomeUsuario:usuarioNome||"Funcionário",uid:auth.currentUser.uid,role:usuarioRole,data:agora,caixaId:caixaVendaId,...variantePayload};
       if(beneficio){payload.beneficioTipo=beneficio.tipo;payload.descontoMotivo=beneficio.motivo||"";if(beneficio.solicitacaoId)payload.descontoSolicitacaoId=beneficio.solicitacaoId;if(beneficio.cupaoId){payload.cupaoId=beneficio.cupaoId;payload.cupaoCodigo=beneficio.codigo;}}
       tx.set(movRef,payload);
-      if(vendaPorTransferencia){
+      if(transfPendente){
+        tx.set(db.collection("transferencias_pendentes").doc(movRef.id),{
+          estado:"PENDENTE", vendaMovimentoId:movRef.id, vendaId:movRef.id, faturaNumero:"",
+          produto:produtoVendaAtual.nome, cliente:nome, valor:total,
+          uid:auth.currentUser.uid, usuario:auth.currentUser.email||"", nomeUsuario:usuarioNome||"Funcionário",
+          role:usuarioRole, caixaId:caixaVendaId, dataVenda:agora, criadoEm:agora
+        });
+      }
+      if(vendaPorTransferencia && !transfPendente){
         const saldoAntes = Number(saldoBancoDoc.data().saldo)||0;
         const saldoDepois = saldoAntes + total;
         tx.set(movEntradaRef,{
@@ -15655,8 +15668,9 @@ confirmarVendaModal=async function(){
     });
     const troco=forma==="Dinheiro"?recebido-total:0;
     fecharModalVenda();
-    emitirReciboComprovativo({data:new Date().toLocaleString("pt-PT"),cliente:nome,vendedor:usuarioNome||"Funcionário",item:produtoVendaAtual?.nome||"",qtd:b.qtd,precoUnit:b.unit,total,pagamento:forma,troco,desconto:Math.max(0,b.total-total),precoTabela:b.total});
+    emitirReciboComprovativo({data:new Date().toLocaleString("pt-PT"),cliente:nome,vendedor:usuarioNome||"Funcionário",item:produtoVendaAtual?.nome||"",qtd:b.qtd,precoUnit:b.unit,total,pagamento:(forma==="Transferencia"&&usuarioRole==="gerente")?"Transferencia (por confirmar)":forma,troco,desconto:Math.max(0,b.total-total),precoTabela:b.total});
     f6240Reset();
+    if(forma==="Transferencia"&&usuarioRole==="gerente")alert("Venda registada. Transferência POR CONFIRMAR pelo ADMIN: o Banco STP só é creditado após a confirmação.");
   }catch(e){alert("Erro ao processar venda: "+(e.message||e));}
   finally{btn.dataset.f6240="";btn.disabled=false;}
 };
@@ -15702,10 +15716,13 @@ async function reconciliarVendasTransferenciaTesouraria6249(){
 
   f6249VendasTransferenciaEmCurso = true;
   try{
-    const [movSnap, tesSnap] = await Promise.all([
+    const [movSnap, tesSnap, pendSnap] = await Promise.all([
       db.collection("movimentacoes").get(),
-      db.collection("tesouraria_movimentos").get()
+      db.collection("tesouraria_movimentos").get(),
+      db.collection("transferencias_pendentes").get()
     ]);
+    // 6.24.9.3.2: transferências por confirmar/rejeitadas nunca são creditadas por reconciliação automática.
+    const pendBloqueadas = new Set(pendSnap.docs.filter(d => (d.data()||{}).estado !== "CONFIRMADA").map(d => d.id));
 
     const movs = movSnap.docs.map(d => ({id:d.id, ...(d.data()||{})}));
     const tesMovs = tesSnap.docs.map(d => ({id:d.id, ...(d.data()||{})}));
@@ -15729,6 +15746,7 @@ async function reconciliarVendasTransferenciaTesouraria6249(){
     const candidatas = movs.filter(m => {
       if(m.tipo !== "saida" || m.origem === "encomenda" || ehTransferenciaLegacy(m)) return false;
       if(estornadas.has(String(m.id))) return false;
+      if(pendBloqueadas.has(String(m.id))) return false;
       if(!normalizar(m.formaPagamento).includes("transfer")) return false;
       const valor = Number(m.valor)||0, data = dataSegura(m.data);
       return valor > 0 && data && data >= marco;
@@ -15860,6 +15878,7 @@ async function confirmarReembolsoBancario(vendaId){
 
 </script>
 
-<script src="carrinho-6.24.9.3.js?v=044"></script>
+<script src="carrinho-6.24.9.3.js?v=045"></script>
+<script src="transferencias-pendentes-6.24.9.3.2.js?v=045"></script>
 </body>
 </html>

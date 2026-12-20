@@ -228,7 +228,8 @@
         }
         var saldoRef=db.collection("tesouraria_saldos").doc("banco_stp"), saldoDoc=null;
         var porTransferencia=(forma==="Transferencia");
-        if(porTransferencia){
+        var pendente=porTransferencia && usuarioRole==="gerente"; /* 6.24.9.3.2: gerente não credita o Banco; fica por confirmar pelo ADMIN */
+        if(porTransferencia && !pendente){
           saldoDoc=await tx.get(saldoRef);
           if(!saldoDoc.exists) throw new Error("A conta Banco STP / DobraPay ainda não está inicializada na Tesouraria. A venda não foi gravada; peça ao ADMIN para inicializar a conta.");
         }
@@ -289,7 +290,15 @@
           Object.keys(L.variantePayload).forEach(function(k){ payload[k]=L.variantePayload[k]; });
           tx.set(movRef,payload);
 
-          if(porTransferencia){
+          if(pendente){
+            tx.set(db.collection("transferencias_pendentes").doc(movRef.id),{
+              estado:"PENDENTE", vendaMovimentoId:movRef.id, vendaId:vendaId, faturaNumero:faturaNumero,
+              produto:it.nome, cliente:cliente, valor:linha,
+              uid:operador.uid, usuario:operador.email||"", nomeUsuario:usuarioNome||"Funcionário",
+              role:usuarioRole, caixaId:caixaVendaId, dataVenda:agora, criadoEm:agora,
+              itemIndex:L.idx+1, totalItens:itens.length, totalVenda:total
+            });
+          } else if(porTransferencia){
             var movEntradaRef=db.collection("movimentacoes").doc("venda_transf_"+movRef.id);
             var tesRef=db.collection("tesouraria_movimentos").doc("venda_transf_"+movRef.id);
             tx.set(movEntradaRef,{
@@ -315,7 +324,7 @@
           }
         });
 
-        if(porTransferencia){
+        if(porTransferencia && !pendente){
           var saldoAntes=Number(saldoDoc.data().saldo)||0;
           tx.update(saldoRef,{
             saldo:saldoAntes+total, moeda:"STN", atualizadoEm:agora,
@@ -330,7 +339,7 @@
       var reciboItens=itens.map(function(i){ return {nome:i.nome+(i.varianteRotulo?" ("+i.varianteRotulo+")":""),qtd:i.qtd,preco:i.preco,total:i.preco*i.qtd}; });
       carrinho=[]; mdCarrinhoFechar(); atualizarBarra();
       document.getElementById("mdCarRecebido").value=""; document.getElementById("mdCarCliente").value="";
-      imprimirReciboMulti({data:new Date().toLocaleString("pt-PT"),cliente:cliente,vendedor:usuarioNome||"Funcionário",fatura:faturaNumero,itens:reciboItens,total:total,pagamento:forma,troco:troco});
+      imprimirReciboMulti({data:new Date().toLocaleString("pt-PT"),cliente:cliente,vendedor:usuarioNome||"Funcionário",fatura:faturaNumero,itens:reciboItens,total:total,pagamento:(forma==="Transferencia"&&usuarioRole==="gerente")?"Transferencia (por confirmar)":forma,troco:troco});
     }catch(e){
       alert("Erro ao processar venda: "+(e.message||e)+"\nNada foi gravado. O carrinho foi mantido.");
     }finally{

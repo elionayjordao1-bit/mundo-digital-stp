@@ -1,6 +1,6 @@
 {
-  "version": "6.24.9.3.1",
-  "release": "6.24.9.3.1",
-  "build": "2026.12.19-044",
-  "notes": "Encomendas: estado 'Concluída' nos pedidos decididos; Comprovativo de encomenda no layout do comprovativo de venda (sinal, falta). Sem alterações às Rules."
+  "version": "6.24.9.3.2",
+  "release": "6.24.9.3.2",
+  "build": "2026.12.20-045",
+  "notes": "GERENTE em Substituição: venda por transferência fica 'por confirmar'; ADMIN confirma/rejeita em 🏦 Transferências por confirmar (Banco STP só creditado após confirmação). Requer Rules novas (bloco transferencias_pendentes)."
 }
